@@ -56,11 +56,6 @@ class AppLastAccessSettings(BaseModel):
     max_update_frequency: int = 60
 
 
-class AppUsageReportingSettings(BaseModel):
-    tracking_schedule: str
-    reporting_schedule: str
-
-
 class AppPruningSettings(BaseModel):
     schedule: str
     max_age: int = 24
@@ -73,13 +68,14 @@ class AppsSettings(BaseModel):
     lifecycle: AppLifecycleSettings = AppLifecycleSettings()
     initial_apps: list[str] = []
     last_access: AppLastAccessSettings = AppLastAccessSettings()
-    usage_reporting: AppUsageReportingSettings
     pruning: AppPruningSettings
 
 
 class TelemetrySettings(BaseModel):
     enabled: bool = False
     send_interval_seconds: int = 300
+    app_usage_tracking_schedule: str
+    app_usage_reporting_schedule: str
 
 
 class MetricsSettings(BaseModel):
@@ -103,10 +99,6 @@ class EmailSettings(BaseModel):
     # confirmed and no change notification goes out. Never inferred from a
     # failed delivery — a controller outage would silently downgrade this.
     enabled: bool = True
-
-
-class ManagementSettings(BaseModel):
-    api_url: str
 
 
 class FreeshardControllerSettings(BaseModel):
@@ -143,12 +135,11 @@ class Settings(BaseSettings):
     services: ServicesSettings
     traefik: TraefikSettings
     apps: AppsSettings
-    telemetry: TelemetrySettings = TelemetrySettings()
+    telemetry: TelemetrySettings
     metrics: MetricsSettings = MetricsSettings()
     oidc: OidcSettings = OidcSettings()
     sundial: SundialSettings = SundialSettings()
     email: EmailSettings = EmailSettings()
-    management: ManagementSettings
     freeshard_controller: FreeshardControllerSettings
     log: LogSettings = LogSettings()
     terminal: TerminalSettings = TerminalSettings()

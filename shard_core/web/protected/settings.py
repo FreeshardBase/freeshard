@@ -17,10 +17,9 @@ class OutputSettings(BaseModel):
     """The subset of shard configuration a client is allowed to see.
 
     An explicit allowlist, deliberately not a projection of Settings. That
-    object carries the database password, the controller base URL and the
-    management API URL; a model_dump() with an exclude list would fail open,
-    publishing any field added elsewhere in the config. Naming the fields here
-    fails closed instead.
+    object carries the database password and the controller base URL; a
+    model_dump() with an exclude list would fail open, publishing any field
+    added elsewhere in the config. Naming the fields here fails closed instead.
     """
 
     email_enabled: bool
