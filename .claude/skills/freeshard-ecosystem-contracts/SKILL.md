@@ -53,7 +53,7 @@ The crypto is **RSA-4096 with PSS padding**; signatures are `RSA_PSS_SHA512` (`s
 | `GET api/shards/self` | `service/portal_controller.py:22` (profile refresh) and `service/freeshard_controller.py:21` (shared-secret refresh) | Two client modules for the same controller: `portal_controller._call_freeshard_controller` **prepends `api/`** (portal_controller.py:16); `freeshard_controller.call_freeshard_controller` does **not** — its callers pass `api/...` themselves |
 | `GET api/shard_backup/backup_sas_url` | `service/portal_controller.py:40` | Returns SAS URL for rclone backup |
 | `POST api/telemetry` | `service/telemetry.py:39` | |
-| `POST {settings().management.api_url}/app_usage` | `service/app_usage_reporting.py:54-55` | config.toml:58 default is a **legacy Azure Functions URL** (`ptlfunctionapp.azurewebsites.net/api/management`), not controller.freeshard.net; the fleet v18 compose sets no override env var. The controller has its own `api/app_usage` router. Where production reports actually land is unverified as of 2026-07-03 — check before touching |
+| `POST api/telemetry/app_usage` | `service/app_usage_reporting.py` | Monthly app-usage report, gated on `telemetry.enabled`. Walks a rolling 12-month window newest-first: **201** → send the next older month, **409** → stop (controller already holds this month and everything before it). The 409 contract is load-bearing — see FreeshardBase/freeshard-controller#432 |
 
 
 ## 3. The type-sync copy: `just get-types`
@@ -252,4 +252,3 @@ Drift-prone facts — re-verify before relying:
 | web-terminal main no longer reads `approval_url` (SDK flow reads `plan_id`) | `git -C ../web-terminal fetch && git -C ../web-terminal grep -n 'approval_url\|plan_id' origin/main -- src/` (never grep the local working tree — it has been 15 commits stale before) |
 | Email relay rate limit (10/hr) | `grep -n relay_rate_limit_per_hour ../freeshard-controller/freeshard-controller-backend/freeshard_controller/settings.py` |
 | No CI enforcement of get-types | `grep -rn get-types .github/workflows/` (empty = still unenforced) |
-| `management.api_url` still legacy Azure Functions default | `grep -n api_url config.toml` |
