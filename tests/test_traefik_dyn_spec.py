@@ -208,7 +208,7 @@ def _winning_router(routers: dict, app: str, accept: str | None) -> dict:
 
     Models Traefik's selection among the two routers that share an app's host
     rule: a router is a candidate when its Host matches (both do here) and,
-    where its rule carries a HeaderRegexp(`Accept`, ...) clause, the Accept
+    where its rule carries a HeadersRegexp(`Accept`, ...) clause, the Accept
     header is present and the regex is found in its value. The highest-priority
     candidate wins; priority 0 would mean rule-length sorting, but both app
     routers set an explicit priority.
@@ -218,7 +218,7 @@ def _winning_router(routers: dict, app: str, accept: str | None) -> dict:
         if key not in (f"{app}_http", f"{app}_http_html"):
             continue
         header_clause = re.search(
-            r"HeaderRegexp\(`Accept`, `([^`]*)`\)", router["rule"]
+            r"HeadersRegexp\(`Accept`, `([^`]*)`\)", router["rule"]
         )
         if header_clause and (
             accept is None or not re.search(header_clause.group(1), accept)
@@ -234,6 +234,11 @@ async def test_router_choice_by_accept(api_client):
     every other client — */*, a missing Accept, an API Accept — takes the
     auth-only router and keeps the app's own response."""
     routers = _read_traefik_dyn()["http"]["routers"]
+
+    # The deployed proxy is Traefik v2.11, whose header matcher is the plural
+    # HeadersRegexp; the singular HeaderRegexp is v3-only and would be dropped
+    # as an unknown matcher, collapsing both Accept cases onto the catch-all.
+    assert "HeadersRegexp(`Accept`" in routers["filebrowser_http_html"]["rule"]
 
     browser_accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
     assert _winning_router(routers, "filebrowser", browser_accept)["middlewares"] == [

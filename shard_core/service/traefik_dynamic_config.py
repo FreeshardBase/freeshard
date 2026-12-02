@@ -177,7 +177,7 @@ def _add_router(
         # makes the choice deterministic: the html router must outrank the
         # catch-all so a browser navigation (which matches both) takes it.
         model.http.routers[f"{name}_html"] = t.HttpRouter(
-            rule=f"{host_rule} && HeaderRegexp(`Accept`, `text/html`)",
+            rule=f"{host_rule} && HeadersRegexp(`Accept`, `text/html`)",
             priority=100,
             entryPoints=[http_entrypoint],
             service=name,
