@@ -34,14 +34,20 @@ async def report_app_usage():
     if not settings().telemetry.enabled:
         return
 
+    months_sent = 0
     month_end = date.today().replace(day=1)
     for _ in range(REPORTING_WINDOW_MONTHS):
         month_start = (month_end - timedelta(days=1)).replace(day=1)
         report = await _aggregate_month(month_start, month_end)
         if report is not None:
             if not await _send_report(report):
-                return
+                break
+            months_sent += 1
         month_end = month_start
+
+    if months_sent:
+        plural = "" if months_sent == 1 else "s"
+        log.info(f"sent {months_sent} app usage report{plural}")
 
 
 async def _aggregate_month(month_start: date, month_end: date) -> AppUsageReport | None:
@@ -77,7 +83,7 @@ async def _send_report(report: AppUsageReport) -> bool:
     for i in range(10):
         response = await post_json("api/telemetry/app_usage", report.model_dump())
         if response.status_code == status.HTTP_409_CONFLICT:
-            log.info(f"controller already holds app usage for {label}, stopping walk")
+            log.debug(f"controller already holds app usage for {label}, stopping walk")
             return False
         try:
             response.raise_for_status()
@@ -90,7 +96,7 @@ async def _send_report(report: AppUsageReport) -> bool:
             await asyncio.sleep(seconds_to_wait)
             continue
         else:
-            log.info(f"sent app usage report for {label}")
+            log.debug(f"sent app usage report for {label}")
             return True
 
     log.warning(f"giving up on app usage report for {label} after retries")
