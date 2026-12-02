@@ -11,7 +11,7 @@ from shard_core.database import app_usage as db_app_usage
 from shard_core.data_model.app_meta import InstalledApp
 from shard_core.data_model.app_usage import AppUsageTrack, AppUsageReport
 from shard_core.settings import settings
-from shard_core.service.freeshard_controller import call_freeshard_controller
+from shard_core.service.freeshard_controller import post_json
 
 log = logging.getLogger(__name__)
 
@@ -44,9 +44,7 @@ async def report_app_usage():
         month_end = month_start
 
 
-async def _aggregate_month(
-    month_start: date, month_end: date
-) -> AppUsageReport | None:
+async def _aggregate_month(month_start: date, month_end: date) -> AppUsageReport | None:
     """Aggregate one month's tracks into a report, or None if the month is empty.
 
     `month_end` is exclusive — the first day of the following month.
@@ -77,11 +75,7 @@ async def _send_report(report: AppUsageReport) -> bool:
     """
     label = f"{report.year}-{report.month:02d}"
     for i in range(10):
-        response = await call_freeshard_controller(
-            "api/telemetry/app_usage",
-            method="POST",
-            body=report.model_dump_json().encode(),
-        )
+        response = await post_json("api/telemetry/app_usage", report.model_dump())
         if response.status_code == status.HTTP_409_CONFLICT:
             log.info(f"controller already holds app usage for {label}, stopping walk")
             return False
