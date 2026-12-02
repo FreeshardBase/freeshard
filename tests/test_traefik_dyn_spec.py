@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import shutil
 from pathlib import Path
 
@@ -78,10 +79,14 @@ async def test_template_is_written(api_client):
             "web-terminal",
             "traefik",
             "filebrowser_http",
+            "filebrowser_http_html",
             "paperless-ngx_http",
+            "paperless-ngx_http_html",
             "immich_http",
+            "immich_http_html",
         }
         assert out_routers_http["filebrowser_http"]["service"] == "filebrowser_http"
+        assert out_routers_http["filebrowser_http_html"]["service"] == "filebrowser_http"
         assert out_routers_http["web-terminal"]["service"] == "web-terminal"
 
 
@@ -194,3 +199,47 @@ async def test_app_error_leaves_client_errors_to_the_app(api_client):
         assert _covers(status_spec, code), code
     for code in (400, 403, 404, 409, 422):
         assert not _covers(status_spec, code), code
+
+
+def _winning_router(routers: dict, app: str, accept: str | None) -> dict:
+    """Return the app router Traefik would pick for this Accept header.
+
+    Models Traefik's selection among the two routers that share an app's host
+    rule: a router is a candidate when its Host matches (both do here) and,
+    where its rule carries a HeaderRegexp(`Accept`, ...) clause, the Accept
+    header is present and the regex is found in its value. The highest-priority
+    candidate wins; priority 0 would mean rule-length sorting, but both app
+    routers set an explicit priority.
+    """
+    candidates = []
+    for key, router in routers.items():
+        if key not in (f"{app}_http", f"{app}_http_html"):
+            continue
+        header_clause = re.search(
+            r"HeaderRegexp\(`Accept`, `([^`]*)`\)", router["rule"]
+        )
+        if header_clause and (
+            accept is None or not re.search(header_clause.group(1), accept)
+        ):
+            continue
+        candidates.append(router)
+    assert candidates, f"no router matched Accept={accept!r}"
+    return max(candidates, key=lambda r: r["priority"])
+
+
+async def test_router_choice_by_accept(api_client):
+    """A browser navigation (Accept offers text/html) takes the splash chain;
+    every other client — */*, a missing Accept, an API Accept — takes the
+    auth-only router and keeps the app's own response."""
+    routers = _read_traefik_dyn()["http"]["routers"]
+
+    browser_accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    assert _winning_router(routers, "filebrowser", browser_accept)["middlewares"] == [
+        "app-error",
+        "auth",
+    ]
+
+    for accept in ("*/*", None, "application/json"):
+        assert _winning_router(routers, "filebrowser", accept)["middlewares"] == [
+            "auth"
+        ], accept
