@@ -86,7 +86,9 @@ async def test_template_is_written(api_client):
             "immich_http_html",
         }
         assert out_routers_http["filebrowser_http"]["service"] == "filebrowser_http"
-        assert out_routers_http["filebrowser_http_html"]["service"] == "filebrowser_http"
+        assert (
+            out_routers_http["filebrowser_http_html"]["service"] == "filebrowser_http"
+        )
         assert out_routers_http["web-terminal"]["service"] == "web-terminal"
 
 
