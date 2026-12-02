@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 from datetime import date, timedelta, datetime, time
+from unittest.mock import AsyncMock
 
 import responses
 
@@ -45,10 +46,12 @@ class _Recorder:
     def __init__(self, status_for_call):
         self._status_for_call = status_for_call
         self.urls: list[str] = []
+        self.content_types: list[str | None] = []
         self.reports: list[AppUsageReport] = []
 
     def __call__(self, request):
         self.urls.append(request.url)
+        self.content_types.append(request.headers.get("Content-Type"))
         self.reports.append(AppUsageReport.model_validate_json(request.body))
         return self._status_for_call(len(self.reports)), {}, ""
 
@@ -83,6 +86,8 @@ async def test_reports_to_the_controller_telemetry_path(app_client):
         await app_usage_reporting.report_app_usage()
 
         assert recorder.urls == [APP_USAGE_URL]
+        # the controller parses the body as JSON, so the send must declare it
+        assert recorder.content_types[0] == "application/json"
         report = recorder.reports[0]
         assert (report.year, report.month) == (last_month.year, last_month.month)
         assert report.usage["foo"] == 2
@@ -136,3 +141,37 @@ async def test_sends_nothing_when_telemetry_disabled(app_client):
             await app_usage_reporting.report_app_usage()
 
             assert recorder.reports == []
+
+
+async def test_walk_stops_at_the_twelve_month_window(app_client):
+    in_window = _month_start(12)
+    out_of_window = _month_start(13)
+    await _insert(
+        _track_in(in_window, ["foo"]),
+        _track_in(out_of_window, ["foo"]),
+    )
+
+    with _controller_mock() as recorder:
+        await app_usage_reporting.report_app_usage()
+
+        # the twelfth completed month is reported; the thirteenth is never reached
+        assert recorder.months == [(in_window.year, in_window.month)]
+
+
+async def test_persistent_failure_aborts_the_run(app_client, mocker):
+    mocker.patch(
+        "shard_core.service.app_usage_reporting.asyncio.sleep", new=AsyncMock()
+    )
+    last_month = _month_start(1)
+    month_before = _month_start(2)
+    await _insert(
+        _track_in(last_month, ["foo"]),
+        _track_in(month_before, ["foo"]),
+    )
+
+    with _controller_mock(lambda n: 500) as recorder:
+        await app_usage_reporting.report_app_usage()
+
+        # the first month retries the fixed number of times, then the run aborts
+        # without reaching the older month
+        assert recorder.months == [(last_month.year, last_month.month)] * 10
