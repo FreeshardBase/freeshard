@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from datetime import date, timedelta, datetime, time
 
 import responses
@@ -6,48 +7,132 @@ from shard_core.database.connection import db_conn
 from shard_core.database import app_usage as db_app_usage
 from shard_core.data_model.app_usage import AppUsageTrack, AppUsageReport
 from shard_core.service import app_usage_reporting
+from tests.conftest import settings_override
+
+CONTROLLER_BASE_URL = "https://freeshard-controller-mock"
+APP_USAGE_URL = f"{CONTROLLER_BASE_URL}/api/telemetry/app_usage"
 
 
-async def test_app_reporting(app_client, requests_mock: responses.RequestsMock):
-    first_day_of_current_month = date.today().replace(day=1)
-    first_day_of_last_month = (first_day_of_current_month - timedelta(days=1)).replace(
-        day=1
-    )
-    track_timestamp = datetime.combine(first_day_of_last_month, time(hour=1))
+def _month_start(months_ago: int) -> date:
+    """First day of the month `months_ago` completed months before this one."""
+    d = date.today().replace(day=1)
+    for _ in range(months_ago):
+        d = (d - timedelta(days=1)).replace(day=1)
+    return d
 
-    included_track_1 = AppUsageTrack(
-        timestamp=track_timestamp, installed_apps=["foo", "bar"]
-    )
-    included_track_2 = AppUsageTrack(timestamp=track_timestamp, installed_apps=["foo"])
-    excluded_track_early = AppUsageTrack(
-        timestamp=datetime.combine(first_day_of_last_month, time(hour=0))
-        - timedelta(days=1),
-        installed_apps=["early"],
-    )
-    excluded_track_late = AppUsageTrack(
-        timestamp=datetime.combine(first_day_of_current_month, time(hour=0))
-        + timedelta(days=1),
-        installed_apps=["late"],
+
+def _track_in(month_start: date, installed_apps: list[str]) -> AppUsageTrack:
+    return AppUsageTrack(
+        timestamp=datetime.combine(month_start, time(hour=1)),
+        installed_apps=installed_apps,
     )
 
+
+async def _insert(*tracks: AppUsageTrack):
     async with db_conn() as conn:
         await db_app_usage.truncate(conn)
-        await db_app_usage.insert(conn, included_track_1.model_dump())
-        await db_app_usage.insert(conn, included_track_2.model_dump())
-        await db_app_usage.insert(conn, excluded_track_early.model_dump())
-        await db_app_usage.insert(conn, excluded_track_late.model_dump())
+        for t in tracks:
+            await db_app_usage.insert(conn, t.model_dump())
 
-    await app_usage_reporting.report_app_usage()
 
-    usage_calls = [
-        call for call in requests_mock.calls if call.request.path_url == "/app_usage"
-    ]
-    assert len(usage_calls) >= 1
-    report = AppUsageReport.model_validate_json(usage_calls[0].request.body)
+class _Recorder:
+    """Records the reports a run POSTs and drives the controller's responses.
 
-    assert report.year == track_timestamp.year
-    assert report.month == track_timestamp.month
-    assert report.usage["foo"] == 2
-    assert report.usage["bar"] == 1
-    assert "early" not in report.usage
-    assert "late" not in report.usage
+    `status_for_call` maps the 1-based call index to the HTTP status to return,
+    so a test can make e.g. the second month conflict.
+    """
+
+    def __init__(self, status_for_call):
+        self._status_for_call = status_for_call
+        self.urls: list[str] = []
+        self.reports: list[AppUsageReport] = []
+
+    def __call__(self, request):
+        self.urls.append(request.url)
+        self.reports.append(AppUsageReport.model_validate_json(request.body))
+        return self._status_for_call(len(self.reports)), {}, ""
+
+    @property
+    def months(self) -> list[tuple[int, int]]:
+        return [(r.year, r.month) for r in self.reports]
+
+
+@contextmanager
+def _controller_mock(status_for_call=lambda n: 201):
+    recorder = _Recorder(status_for_call)
+    with settings_override({"freeshard_controller": {"base_url": CONTROLLER_BASE_URL}}):
+        with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+            rsps.add_callback(responses.POST, APP_USAGE_URL, callback=recorder)
+            yield recorder
+
+
+async def test_reports_to_the_controller_telemetry_path(app_client):
+    last_month = _month_start(1)
+    current_month = _month_start(0)
+    await _insert(
+        _track_in(last_month, ["foo", "bar"]),
+        _track_in(last_month, ["foo"]),
+        # a track in the still-running current month is never reported
+        AppUsageTrack(
+            timestamp=datetime.combine(current_month, time(hour=1)),
+            installed_apps=["late"],
+        ),
+    )
+
+    with _controller_mock() as recorder:
+        await app_usage_reporting.report_app_usage()
+
+        assert recorder.urls == [APP_USAGE_URL]
+        report = recorder.reports[0]
+        assert (report.year, report.month) == (last_month.year, last_month.month)
+        assert report.usage["foo"] == 2
+        assert report.usage["bar"] == 1
+        assert "late" not in report.usage
+
+
+async def test_backfills_missing_months_newest_first(app_client):
+    months = [_month_start(1), _month_start(2), _month_start(3)]
+    await _insert(*[_track_in(m, ["foo"]) for m in months])
+
+    with _controller_mock() as recorder:
+        await app_usage_reporting.report_app_usage()
+
+        assert recorder.months == [(m.year, m.month) for m in months]
+
+
+async def test_conflict_stops_the_walk(app_client):
+    months = [_month_start(1), _month_start(2), _month_start(3)]
+    await _insert(*[_track_in(m, ["foo"]) for m in months])
+
+    # the second month conflicts, so the third (older) month is never attempted
+    with _controller_mock(lambda n: 409 if n == 2 else 201) as recorder:
+        await app_usage_reporting.report_app_usage()
+
+        assert recorder.months == [
+            (months[0].year, months[0].month),
+            (months[1].year, months[1].month),
+        ]
+
+
+async def test_retries_a_transient_failure_then_continues(app_client):
+    last_month = _month_start(1)
+    await _insert(_track_in(last_month, ["foo"]))
+
+    with _controller_mock(lambda n: 500 if n == 1 else 201) as recorder:
+        await app_usage_reporting.report_app_usage()
+
+        # first attempt fails, the retry succeeds — same month, sent twice
+        assert recorder.months == [
+            (last_month.year, last_month.month),
+            (last_month.year, last_month.month),
+        ]
+
+
+async def test_sends_nothing_when_telemetry_disabled(app_client):
+    await _insert(_track_in(_month_start(1), ["foo"]))
+
+    with settings_override({"telemetry": {"enabled": False}}):
+        with _controller_mock() as recorder:
+            await app_usage_reporting.report_app_usage()
+
+            assert recorder.reports == []
