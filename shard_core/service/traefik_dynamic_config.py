@@ -173,13 +173,9 @@ def _add_router(
         http_entrypoint = "http" if _disable_ssl() else "https"
         name = f"{app.name}_{ep_value}"
         host_rule = f"Host(`{app.name}.{portal.domain}`)"
-        # Two routers share the host rule, split by what the client asked for.
-        # Only a request whose Accept explicitly offers text/html (a browser
-        # navigation) goes through the splash chain; everything else, including
-        # */* and a missing Accept, passes the app's own response through
-        # untouched. Both routers carry explicit priorities because they match
-        # the same host: the html router must outrank the catch-all so that it,
-        # not the catch-all, wins for a browser navigation.
+        # Both routers match the same host, so the explicit priority is what
+        # makes the choice deterministic: the html router must outrank the
+        # catch-all so a browser navigation (which matches both) takes it.
         model.http.routers[f"{name}_html"] = t.HttpRouter(
             rule=f"{host_rule} && HeaderRegexp(`Accept`, `text/html`)",
             priority=100,
