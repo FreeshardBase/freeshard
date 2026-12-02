@@ -171,11 +171,29 @@ def _add_router(
     ep_value = entrypoint.entrypoint_port.value
     if entrypoint.entrypoint_port == EntrypointPort.HTTPS_443:
         http_entrypoint = "http" if _disable_ssl() else "https"
-        model.http.routers[f"{app.name}_{ep_value}"] = t.HttpRouter(
-            rule=f"Host(`{app.name}.{portal.domain}`)",
+        name = f"{app.name}_{ep_value}"
+        host_rule = f"Host(`{app.name}.{portal.domain}`)"
+        # Two routers share the host rule, split by what the client asked for.
+        # Only a request whose Accept explicitly offers text/html (a browser
+        # navigation) goes through the splash chain; everything else, including
+        # */* and a missing Accept, passes the app's own response through
+        # untouched. Both routers carry explicit priorities because they match
+        # the same host: the html router must outrank the catch-all so that it,
+        # not the catch-all, wins for a browser navigation.
+        model.http.routers[f"{name}_html"] = t.HttpRouter(
+            rule=f"{host_rule} && HeaderRegexp(`Accept`, `text/html`)",
+            priority=100,
             entryPoints=[http_entrypoint],
-            service=f"{app.name}_{ep_value}",
+            service=name,
             middlewares=["app-error", "auth"],
+            tls=make_http_cert_resolver(portal),
+        )
+        model.http.routers[name] = t.HttpRouter(
+            rule=host_rule,
+            priority=50,
+            entryPoints=[http_entrypoint],
+            service=name,
+            middlewares=["auth"],
             tls=make_http_cert_resolver(portal),
         )
     elif entrypoint.entrypoint_port == EntrypointPort.MQTTS_1883:
