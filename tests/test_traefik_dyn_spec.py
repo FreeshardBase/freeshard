@@ -232,7 +232,8 @@ def _winning_router(routers: dict, app: str, accept: str | None) -> dict:
 async def test_router_choice_by_accept(api_client):
     """A browser navigation (Accept offers text/html) takes the splash chain;
     every other client — */*, a missing Accept, an API Accept — takes the
-    auth-only router and keeps the app's own response."""
+    auth-only router and keeps the app's own response. Also guards the exact
+    v2.11 matcher spelling the whole split depends on."""
     routers = _read_traefik_dyn()["http"]["routers"]
 
     # The deployed proxy is Traefik v2.11, whose header matcher is the plural
