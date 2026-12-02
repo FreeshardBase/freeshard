@@ -26,6 +26,7 @@ class Permission(StrEnum):
     OPEN_DIAGNOSTIC = auto()
     RUN_DIAGNOSTIC = auto()
     MIGRATE_SHARD = auto()
+    SEND_EMAIL = auto()
 
 
 class PermissionHolder(BaseModel):
