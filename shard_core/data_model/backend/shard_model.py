@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import StrEnum, auto
 from typing import List
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from .permission_model import PermissionHolder
 from .subscription_model import SubscriptionStatus
@@ -197,15 +197,31 @@ class ShardUpdateDb(BaseModel):
 
 class AppUsageReport(BaseModel):
     id: int
-    shard_id: str
+    shard_id: int
     year: int
     month: int
     usage: dict[str, int]
-    assigned_amount: int | None = None
 
 
-class AppUsageReportUpdate(BaseModel):
-    assigned_amount: int | None = None
+class AppUsageReportIn(BaseModel):
+    # Bounds reject nonsense from a compromised-but-keyed shard before it fans
+    # out into one INSERT per app; legitimate data never approaches them (a
+    # month is 1..12, a day count is 0..31, a shard has tens of apps).
+    year: int = Field(ge=2020, le=2100)
+    month: int = Field(ge=1, le=12)
+    usage: dict[str, int]
+
+    @field_validator("usage")
+    @classmethod
+    def _bound_usage(cls, usage: dict[str, int]) -> dict[str, int]:
+        if len(usage) > 1000:
+            raise ValueError("too many apps in usage")
+        for app_name, days_used in usage.items():
+            if len(app_name) > 255:
+                raise ValueError("app_name too long")
+            if not 0 <= days_used <= 1000:
+                raise ValueError("days_used out of range")
+        return usage
 
 
 class SasUrlResponse(BaseModel):

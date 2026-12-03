@@ -14,6 +14,7 @@ class PromoCodeDb(BaseModel):
     lifetime_h: Annotated[int, Field(ge=1)] | None = None
     is_active: bool
     display_text: str | None = None
+    valid_until: datetime | None = None
 
 
 class PromoCodeUse(BaseModel):
@@ -33,6 +34,7 @@ class PromoCodeValidation(BaseModel):
     is_active: bool
     uses_count: int
     display_text: str | None = None
+    valid_until: datetime | None = None
 
 
 class PromoCodeValidationResult(BaseModel):
@@ -43,3 +45,4 @@ class PromoCodeUpdate(BaseModel):
     display_text: str | None = None
     max_uses: int | None = None
     lifetime_h: Annotated[int | None, Field(ge=1)] = None
+    valid_until: datetime | None = None
