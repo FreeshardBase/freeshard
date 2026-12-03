@@ -23,10 +23,10 @@ async def test_reports_when_it_cannot(api_client: AsyncClient):
 async def test_publishes_nothing_beyond_the_allowlist(api_client: AsyncClient):
     """The point of the endpoint is what it does *not* say.
 
-    Settings holds the database password, the controller base URL and the
-    management API URL. Asserting the exact key set means a field added
-    elsewhere in the config cannot start being published here unnoticed —
-    whoever adds one has to come here and say so.
+    Settings holds the database password and the controller base URL.
+    Asserting the exact key set means a field added elsewhere in the config
+    cannot start being published here unnoticed — whoever adds one has to come
+    here and say so.
     """
     body = (await api_client.get("protected/settings")).json()
     assert set(body) == {"email_enabled"}

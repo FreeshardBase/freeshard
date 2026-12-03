@@ -124,11 +124,11 @@ def _make_background_tasks() -> List[BackgroundTask]:
         PeriodicTask(peer.update_all_peer_pubkeys, 60),
         CronTask(
             app_usage_reporting.track_currently_installed_apps,
-            s.apps.usage_reporting.tracking_schedule,
+            s.telemetry.app_usage_tracking_schedule,
         ),
         CronTask(
             app_usage_reporting.report_app_usage,
-            s.apps.usage_reporting.reporting_schedule,
+            s.telemetry.app_usage_reporting_schedule,
         ),
         CronTask(
             scheduled_docker_prune_images,

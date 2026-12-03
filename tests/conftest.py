@@ -300,16 +300,11 @@ def requests_mock_context(
 ):
     from shard_core.settings import settings
 
-    management_api = "https://management-mock"
     controller_base_url = "https://freeshard-controller-mock"
-    management_shared_secret = "constantSharedSecret"
 
     old_settings = settings()
     new_settings = old_settings.model_copy(
         update={
-            "management": old_settings.management.model_copy(
-                update={"api_url": management_api}
-            ),
             "freeshard_controller": old_settings.freeshard_controller.model_copy(
                 update={"base_url": controller_base_url}
             ),
@@ -324,11 +319,7 @@ def requests_mock_context(
                 f"{controller_base_url}/api/shards/self/resize",
                 callback=requests_mock_resize,
             )
-            rsps.post(f"{management_api}/app_usage")
-            rsps.get(
-                f"{management_api}/sharedSecret",
-                body=json.dumps({"shared_secret": management_shared_secret}),
-            )
+            rsps.post(f"{controller_base_url}/api/telemetry/app_usage", status=201)
             rsps.get(
                 f"{controller_base_url}/api/shards/self",
                 body=_shard_self_response_body(shard or mock_shard, subscription),

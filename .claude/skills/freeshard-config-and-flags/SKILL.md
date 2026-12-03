@@ -129,8 +129,6 @@ kwarg (`tests/conftest.py:149`).
 | `lifecycle.refresh_interval` | int (s) | `30` | `10` | `2` | `app_factory.py:115` — period of `control_apps` |
 | `initial_apps` | list[str] | `[]` | `["filebrowser", "immich", "paperless-ngx"]` | | `app_installation/__init__.py:110` — first-start install queue, guarded by kv flag `initial_apps_installed` |
 | `last_access.max_update_frequency` | int (s) | `60` | `60` | `3` | `data_model/app_meta.py:158-161` — debounce on app last-access writes |
-| `usage_reporting.tracking_schedule` | cron | REQUIRED | `0 2 * * *` | `* * * * * *` | `app_factory.py:117-120` |
-| `usage_reporting.reporting_schedule` | cron | REQUIRED | `0 3 1 * *` | `* * * * * */3` | `app_factory.py:121-124`; posts to `{management.api_url}/app_usage` (`service/app_usage_reporting.py:54-55`) |
 | `pruning.schedule` | cron | REQUIRED | `0 4 * * *` | | `app_factory.py:125-128` |
 | `pruning.max_age` | int (h) | `24` | `24` | | `service/app_tools.py:163` — `docker image prune --filter until=<n>h` |
 | `pruning.enabled` | bool | `False` | `false` | `true` | feature flag — see inventory |
@@ -139,14 +137,15 @@ kwarg (`tests/conftest.py:149`).
 
 | Option | Type | Default | Prod | Test | Consumer |
 |---|---|---|---|---|---|
-| `enabled` | bool | `False` | `false` | `true` | `service/telemetry.py:19,27` — gates both request counting and sending |
+| `enabled` | bool | `False` | `false` | `true` | `service/telemetry.py:19,27` — gates request counting, telemetry sending, and the monthly app-usage send (`service/app_usage_reporting.py:report_app_usage`) |
 | `send_interval_seconds` | int | `300` | `300` | | `app_factory.py:136`; sends to controller `api/telemetry` (`telemetry.py:38-39`) |
+| `app_usage_tracking_schedule` | cron | REQUIRED | `0 2 * * *` | `* * * * * *` | `app_factory.py` — daily `track_currently_installed_apps`; writes shard-local rows, ungated by `enabled` |
+| `app_usage_reporting_schedule` | cron | REQUIRED | `0 3 1 * *` | `* * * * * */3` | `app_factory.py` — monthly `report_app_usage`; posts the rolling 12-month window to controller `api/telemetry/app_usage`, gated on `enabled` |
 
-### [management], [freeshard_controller]
+### [freeshard_controller]
 
 | Section.option | Default | Prod | Consumer |
 |---|---|---|---|
-| `management.api_url` | REQUIRED | `https://ptlfunctionapp.azurewebsites.net/api/management` (legacy Azure function app) | ONLY `service/app_usage_reporting.py:54` (monthly `/app_usage` POST). |
 | `freeshard_controller.base_url` | REQUIRED | `https://controller.freeshard.net` | `service/freeshard_controller.py:14`, `service/portal_controller.py:15` (yes — the *portal_controller module* reads the *freeshard_controller setting*), `web/protected/feedback.py:23`, `web/internal/call_backend.py:26` |
 
 ### [log] and [terminal]

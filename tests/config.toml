@@ -6,10 +6,6 @@ default_idle_for_stop = 12
 [apps.last_access]
 max_update_frequency = 3
 
-[apps.usage_reporting]
-tracking_schedule = "* * * * * *"
-reporting_schedule = "* * * * * */3"
-
 [apps.pruning]
 enabled = true
 
@@ -19,6 +15,8 @@ shard_core = "info"
 
 [telemetry]
 enabled = true
+app_usage_tracking_schedule = "* * * * * *"
+app_usage_reporting_schedule = "* * * * * */3"
 
 [oidc]
 enabled = true
