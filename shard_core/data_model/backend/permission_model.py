@@ -13,6 +13,9 @@ class Permission(StrEnum):
     READ_SHARD = auto()
     MODIFY_SHARD = auto()
     DELETE_SHARD = auto()
+    # Unused: the revenue-share program is paused and its code was removed (migration
+    # 0040). Kept here because Postgres can't drop a value from an enum type without
+    # recreating it.
     READ_REVENUE_SHARE = auto()
     MODIFY_REVENUE_SHARE = auto()
     ISSUE_BACKUP_RESTORE_TOKEN = auto()
@@ -26,6 +29,7 @@ class Permission(StrEnum):
     OPEN_DIAGNOSTIC = auto()
     RUN_DIAGNOSTIC = auto()
     MIGRATE_SHARD = auto()
+    SEND_EMAIL = auto()
 
 
 class PermissionHolder(BaseModel):
