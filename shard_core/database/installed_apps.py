@@ -6,7 +6,9 @@ from psycopg.rows import dict_row
 
 
 async def get_all(conn: AsyncConnection) -> list[dict]:
-    sql: LiteralString = "SELECT * FROM installed_apps"
+    # name breaks ties: existing rows backfilled to the same installed_at, so
+    # installed_at alone would not give them a deterministic order.
+    sql: LiteralString = "SELECT * FROM installed_apps ORDER BY installed_at ASC, name ASC"
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(sql)
         return await cur.fetchall()
@@ -20,8 +22,8 @@ async def get_by_name(conn: AsyncConnection, name: str) -> dict | None:
 
 
 async def insert(conn: AsyncConnection, app: dict) -> dict:
-    sql: LiteralString = """INSERT INTO installed_apps (name, installation_reason, status, last_access)
-        VALUES (%(name)s, %(installation_reason)s, %(status)s, %(last_access)s)
+    sql: LiteralString = """INSERT INTO installed_apps (name, installation_reason, status, last_access, installed_at)
+        VALUES (%(name)s, %(installation_reason)s, %(status)s, %(last_access)s, now())
         RETURNING *"""
     async with conn.cursor(row_factory=dict_row) as cur:
         await cur.execute(sql, app)
