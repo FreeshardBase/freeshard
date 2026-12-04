@@ -1,4 +1,4 @@
-import datetime
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import status
@@ -24,7 +24,7 @@ async def _insert_app(name: str):
         )
 
 
-async def _set_installed_at(name: str, installed_at: datetime.datetime):
+async def _set_installed_at(name: str, installed_at: datetime):
     async with db_conn() as conn:
         await conn.execute(
             "UPDATE installed_apps SET installed_at = %s WHERE name = %s",
@@ -43,25 +43,25 @@ async def test_insert_populates_installed_at(db):
     async with db_conn() as conn:
         row = await db_installed_apps.get_by_name(conn, "solo")
 
-    assert isinstance(row["installed_at"], datetime.datetime)
+    assert isinstance(row["installed_at"], datetime)
 
 
 async def test_get_all_orders_by_install_time_oldest_first(db):
-    base = datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc)
+    base = datetime(2020, 1, 1, tzinfo=timezone.utc)
     # Insertion order, name order and install-time order are all different, so
     # a correct result can only come from ordering on installed_at.
     await _insert_app("banana")
     await _insert_app("apple")
     await _insert_app("cherry")
-    await _set_installed_at("banana", base + datetime.timedelta(minutes=2))
-    await _set_installed_at("apple", base + datetime.timedelta(minutes=3))
-    await _set_installed_at("cherry", base + datetime.timedelta(minutes=1))
+    await _set_installed_at("banana", base + timedelta(minutes=2))
+    await _set_installed_at("apple", base + timedelta(minutes=3))
+    await _set_installed_at("cherry", base + timedelta(minutes=1))
 
     assert await _names_in_order() == ["cherry", "banana", "apple"]
 
 
 async def test_get_all_breaks_install_time_ties_by_name(db):
-    same_time = datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc)
+    same_time = datetime(2020, 1, 1, tzinfo=timezone.utc)
     await _insert_app("zebra")
     await _insert_app("alpha")
     await _set_installed_at("zebra", same_time)
@@ -73,11 +73,11 @@ async def test_get_all_breaks_install_time_ties_by_name(db):
 async def test_list_endpoint_exposes_installed_at_in_install_order(
     app_client: AsyncClient,
 ):
-    base = datetime.datetime(2020, 1, 1, tzinfo=datetime.timezone.utc)
+    base = datetime(2020, 1, 1, tzinfo=timezone.utc)
     await _insert_app("second")
     await _insert_app("first")
-    await _set_installed_at("second", base + datetime.timedelta(minutes=2))
-    await _set_installed_at("first", base + datetime.timedelta(minutes=1))
+    await _set_installed_at("second", base + timedelta(minutes=2))
+    await _set_installed_at("first", base + timedelta(minutes=1))
 
     response = await app_client.get("protected/apps")
 
