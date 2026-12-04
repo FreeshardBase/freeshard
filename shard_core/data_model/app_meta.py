@@ -207,6 +207,9 @@ class InstalledApp(BaseModel):
     status: str = Status.UNKNOWN
     status_message: Optional[str] = None
     last_access: Optional[datetime.datetime] = None
+    # Set by the DB on insert; None only on instances built in-memory before
+    # the row is written (e.g. during installation).
+    installed_at: Optional[datetime.datetime] = None
 
 
 class InstalledAppWithMeta(InstalledApp):
