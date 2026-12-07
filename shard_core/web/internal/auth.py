@@ -157,11 +157,12 @@ def _normalize_path(raw_path: str) -> str:
 
 
 def _match_path(uri, app: InstalledApp) -> Path:
-    # Split off query/fragment by hand rather than with urlsplit: urlsplit
+    # Split off the query string by hand rather than with urlsplit: urlsplit
     # parses general URI syntax, where a leading "//" introduces an
-    # authority component, so it would silently drop the path segment
-    # between the slashes (there is no authority in an HTTP request-target).
-    raw_path = uri.split("?", 1)[0].split("#", 1)[0]
+    # authority component (dropping the path segment between the slashes)
+    # and "#" introduces a fragment. An HTTP request-target has neither: a
+    # raw "#" is just a path byte, so it must not be split off either.
+    raw_path = uri.split("?", 1)[0]
     if not raw_path.startswith("/") or _ENCODED_PATH_SEPARATOR.search(raw_path):
         raise HTTPException(status.HTTP_400_BAD_REQUEST)
     path_to_match = _normalize_path(raw_path)

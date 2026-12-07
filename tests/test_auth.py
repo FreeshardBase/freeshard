@@ -123,6 +123,7 @@ async def test_fail_unknown_app(api_client: AsyncClient):
         "/pub/..%2Fprivate1",
         "/pub/x%5c..%5cprivate1",
         "/pub/x%5C..%5Cprivate1",
+        "/pub#%2f../private1",
     ],
 )
 async def test_encoded_path_separator_is_rejected(api_client: AsyncClient, uri):
@@ -138,7 +139,9 @@ async def test_encoded_path_separator_is_rejected(api_client: AsyncClient, uri):
     assert response.status_code == status.HTTP_400_BAD_REQUEST
 
 
-@pytest.mark.parametrize("uri", ["/pub/../private1", "/pub/%2e%2e/private1"])
+@pytest.mark.parametrize(
+    "uri", ["/pub/../private1", "/pub/%2e%2e/private1", "/pub#/../private1"]
+)
 async def test_plain_or_decoded_traversal_still_denied(api_client: AsyncClient, uri):
     await install_app(api_client, "mock_app")
 
