@@ -1,3 +1,4 @@
+import pytest
 from httpx import AsyncClient
 from starlette import status
 
@@ -113,3 +114,53 @@ async def test_fail_unknown_app(api_client: AsyncClient):
             },
         )
     ).status_code == status.HTTP_404_NOT_FOUND
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "/pub/..%2fprivate1",
+        "/pub/..%2Fprivate1",
+        "/pub/x%5c..%5cprivate1",
+        "/pub/x%5C..%5Cprivate1",
+    ],
+)
+async def test_encoded_path_separator_is_rejected(api_client: AsyncClient, uri):
+    await install_app(api_client, "mock_app")
+
+    response = await api_client.get(
+        "internal/auth",
+        headers={
+            "X-Forwarded-Host": "mock_app.myshard.org",
+            "X-Forwarded-Uri": uri,
+        },
+    )
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+@pytest.mark.parametrize("uri", ["/pub/../private1", "/pub/%2e%2e/private1"])
+async def test_plain_or_decoded_traversal_still_denied(api_client: AsyncClient, uri):
+    await install_app(api_client, "mock_app")
+
+    response = await api_client.get(
+        "internal/auth",
+        headers={
+            "X-Forwarded-Host": "mock_app.myshard.org",
+            "X-Forwarded-Uri": uri,
+        },
+    )
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+@pytest.mark.parametrize("uri", ["/pub", "/pub/", "/pub/some-file.js"])
+async def test_public_path_matching_unaffected(api_client: AsyncClient, uri):
+    await install_app(api_client, "mock_app")
+
+    response = await api_client.get(
+        "internal/auth",
+        headers={
+            "X-Forwarded-Host": "mock_app.myshard.org",
+            "X-Forwarded-Uri": uri,
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK

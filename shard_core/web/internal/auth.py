@@ -1,5 +1,8 @@
 import logging
+import posixpath
+import re
 from typing import Optional
+from urllib.parse import unquote, urlsplit
 
 from fastapi import HTTPException, APIRouter, Cookie, Response, status, Header, Request
 from http_message_signatures import InvalidSignature
@@ -139,12 +142,31 @@ async def _find_app(app_name) -> Optional[InstalledApp]:
     return _app_cache[app_name]
 
 
+_ENCODED_PATH_SEPARATOR = re.compile(r"%2f|%5c", re.IGNORECASE)
+
+
+def _normalize_path(raw_path: str) -> str:
+    # posixpath.normpath drops a trailing slash, which would make a bare
+    # public directory prefix (e.g. "/assets/") stop matching itself.
+    decoded = unquote(raw_path)
+    had_trailing_slash = decoded.endswith("/") and decoded != "/"
+    normalized = posixpath.normpath(decoded)
+    if had_trailing_slash and not normalized.endswith("/"):
+        normalized += "/"
+    return normalized
+
+
 def _match_path(uri, app: InstalledApp) -> Path:
+    raw_path = urlsplit(uri).path
+    if _ENCODED_PATH_SEPARATOR.search(raw_path):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST)
+    path_to_match = _normalize_path(raw_path)
+
     app_meta = get_app_metadata(app.name)
     for path, props in sorted(
         app_meta.paths.items(), key=lambda x: len(x[0]), reverse=True
     ):  # type: (str, Path)
-        if uri.startswith(path):
+        if path_to_match.startswith(path):
             return props
 
 
