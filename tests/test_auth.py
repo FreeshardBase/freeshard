@@ -152,6 +152,22 @@ async def test_plain_or_decoded_traversal_still_denied(api_client: AsyncClient, 
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
+@pytest.mark.parametrize("uri", ["//private1/pub", "///private1/pub", "//x/peer"])
+async def test_leading_double_slash_does_not_smuggle_a_path_segment(
+    api_client: AsyncClient, uri
+):
+    await install_app(api_client, "mock_app")
+
+    response = await api_client.get(
+        "internal/auth",
+        headers={
+            "X-Forwarded-Host": "mock_app.myshard.org",
+            "X-Forwarded-Uri": uri,
+        },
+    )
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
 @pytest.mark.parametrize("uri", ["/pub", "/pub/", "/pub/some-file.js"])
 async def test_public_path_matching_unaffected(api_client: AsyncClient, uri):
     await install_app(api_client, "mock_app")

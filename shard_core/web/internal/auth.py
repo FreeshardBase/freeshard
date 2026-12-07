@@ -2,7 +2,7 @@ import logging
 import posixpath
 import re
 from typing import Optional
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 from fastapi import HTTPException, APIRouter, Cookie, Response, status, Header, Request
 from http_message_signatures import InvalidSignature
@@ -157,8 +157,12 @@ def _normalize_path(raw_path: str) -> str:
 
 
 def _match_path(uri, app: InstalledApp) -> Path:
-    raw_path = urlsplit(uri).path
-    if _ENCODED_PATH_SEPARATOR.search(raw_path):
+    # Split off query/fragment by hand rather than with urlsplit: urlsplit
+    # parses general URI syntax, where a leading "//" introduces an
+    # authority component, so it would silently drop the path segment
+    # between the slashes (there is no authority in an HTTP request-target).
+    raw_path = uri.split("?", 1)[0].split("#", 1)[0]
+    if not raw_path.startswith("/") or _ENCODED_PATH_SEPARATOR.search(raw_path):
         raise HTTPException(status.HTTP_400_BAD_REQUEST)
     path_to_match = _normalize_path(raw_path)
 
