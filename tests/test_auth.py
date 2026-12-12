@@ -243,3 +243,42 @@ def test_match_path_keeps_a_trailing_slash_public_prefix_public(monkeypatch):
         == Access.PUBLIC
     )
     assert auth_module._match_path("/assets", _FakeApp()).access == Access.PRIVATE
+
+
+def test_match_path_is_case_insensitive(monkeypatch):
+    _patch_app_meta(
+        monkeypatch,
+        {
+            "": AppMetaPath(access=Access.PUBLIC),
+            "/admin-auth/": AppMetaPath(access=Access.PRIVATE),
+        },
+    )
+
+    for uri in ["/admin-auth/", "/ADMIN-AUTH/", "/Admin-Auth/x"]:
+        assert auth_module._match_path(uri, _FakeApp()).access == Access.PRIVATE
+    assert auth_module._match_path("/other", _FakeApp()).access == Access.PUBLIC
+
+
+def test_match_path_is_case_insensitive_for_declared_prefix(monkeypatch):
+    _patch_app_meta(
+        monkeypatch,
+        {
+            "": AppMetaPath(access=Access.PUBLIC),
+            "/Admin": AppMetaPath(access=Access.PRIVATE),
+        },
+    )
+
+    assert auth_module._match_path("/admin", _FakeApp()).access == Access.PRIVATE
+
+
+def test_match_path_orders_rules_by_folded_length(monkeypatch):
+    _patch_app_meta(
+        monkeypatch,
+        {
+            "": AppMetaPath(access=Access.PUBLIC),
+            "/ss-open/": AppMetaPath(access=Access.PUBLIC),
+            "/ß-admin/": AppMetaPath(access=Access.PRIVATE),
+        },
+    )
+
+    assert auth_module._match_path("/ss-admin/x", _FakeApp()).access == Access.PRIVATE
