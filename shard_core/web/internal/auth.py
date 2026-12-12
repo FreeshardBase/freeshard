@@ -157,6 +157,11 @@ def _normalize_path(raw_path: str) -> str:
 
 
 def _match_path(uri, app: InstalledApp) -> Path:
+    """Return the rule of the longest declared prefix matching the request path.
+
+    Matching is case-insensitive: a backend that routes "/ADMIN" like "/admin"
+    must not see it classed by a shorter, more permissive rule.
+    """
     # Split off the query string by hand rather than with urlsplit: urlsplit
     # parses general URI syntax, where a leading "//" introduces an
     # authority component (dropping the path segment between the slashes)
@@ -165,13 +170,13 @@ def _match_path(uri, app: InstalledApp) -> Path:
     raw_path = uri.split("?", 1)[0]
     if not raw_path.startswith("/") or _ENCODED_PATH_SEPARATOR.search(raw_path):
         raise HTTPException(status.HTTP_400_BAD_REQUEST)
-    path_to_match = _normalize_path(raw_path)
+    path_to_match = _normalize_path(raw_path).casefold()
 
     app_meta = get_app_metadata(app.name)
     for path, props in sorted(
         app_meta.paths.items(), key=lambda x: len(x[0]), reverse=True
     ):  # type: (str, Path)
-        if path_to_match.startswith(path):
+        if path_to_match.startswith(path.casefold()):
             return props
 
 
