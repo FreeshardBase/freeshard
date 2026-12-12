@@ -174,7 +174,7 @@ def _match_path(uri, app: InstalledApp) -> Path:
 
     app_meta = get_app_metadata(app.name)
     for path, props in sorted(
-        app_meta.paths.items(), key=lambda x: len(x[0]), reverse=True
+        app_meta.paths.items(), key=lambda x: len(x[0].casefold()), reverse=True
     ):  # type: (str, Path)
         if path_to_match.startswith(path.casefold()):
             return props
