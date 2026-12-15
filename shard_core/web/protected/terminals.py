@@ -117,7 +117,7 @@ async def dismiss_unpaired_terminal(id_: str):
     await on_backchannel_outbox_update.send_async()
 
 
-@router.get(
+@router.post(
     "/pairing-code", response_model=PairingCode, status_code=status.HTTP_201_CREATED
 )
 async def new_pairing_code(deadline: int = None):
