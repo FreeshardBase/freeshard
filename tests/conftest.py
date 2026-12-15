@@ -91,9 +91,10 @@ def reset_rate_limits():
     — and a 429 in an unrelated test points at entirely the wrong code."""
     from shard_core.service.owner_email import _send_limit
     from shard_core.web.public.oidc import _token_limits, _unauthenticated_limits
+    from shard_core.web.public.pair import _failed_redemptions
     from shard_core.web.public.users import _miss_limit
 
-    for limiter in (_send_limit, _miss_limit):
+    for limiter in (_send_limit, _miss_limit, _failed_redemptions):
         limiter.reset()
     _token_limits.clear()
     _unauthenticated_limits.clear()

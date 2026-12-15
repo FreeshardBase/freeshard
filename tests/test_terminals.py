@@ -1,3 +1,4 @@
+import asyncio
 from time import sleep
 
 import responses
@@ -129,6 +130,79 @@ async def test_pairing_wrong_code(app_client: AsyncClient):
 
     response = await app_client.get("protected/terminals")
     assert len(response.json()) == 0
+
+
+async def _wrong_code(code: str) -> str:
+    return f"{(int(code[0]) + 1) % 10}{code[1:]}"
+
+
+async def test_pairing_code_is_burned_after_three_wrong_guesses(
+    app_client: AsyncClient,
+):
+    pairing_code = await get_pairing_code(app_client)
+    wrong = await _wrong_code(pairing_code["code"])
+
+    for _ in range(3):
+        response = await add_terminal(app_client, wrong, "T1")
+        assert response.status_code == 401
+
+    response = await add_terminal(app_client, pairing_code["code"], "T1")
+    assert response.status_code == 401
+    response = await app_client.get("protected/terminals")
+    assert len(response.json()) == 0
+
+
+async def test_pairing_code_survives_two_wrong_guesses(app_client: AsyncClient):
+    pairing_code = await get_pairing_code(app_client)
+    wrong = await _wrong_code(pairing_code["code"])
+
+    for _ in range(2):
+        await add_terminal(app_client, wrong, "T1")
+
+    response = await add_terminal(app_client, pairing_code["code"], "T1")
+    assert response.status_code == 201
+
+
+async def test_new_pairing_code_gets_its_own_attempt_budget(app_client: AsyncClient):
+    first = await get_pairing_code(app_client)
+    for _ in range(2):
+        await add_terminal(app_client, await _wrong_code(first["code"]), "T1")
+
+    second = await get_pairing_code(app_client)
+    for _ in range(2):
+        await add_terminal(app_client, await _wrong_code(second["code"]), "T1")
+
+    response = await add_terminal(app_client, second["code"], "T1")
+    assert response.status_code == 201
+
+
+async def test_concurrent_wrong_guesses_cannot_exceed_the_attempt_budget(
+    app_client: AsyncClient,
+):
+    pairing_code = await get_pairing_code(app_client)
+    wrong = await _wrong_code(pairing_code["code"])
+
+    await asyncio.gather(*(add_terminal(app_client, wrong, "T1") for _ in range(3)))
+
+    response = await add_terminal(app_client, pairing_code["code"], "T1")
+    assert response.status_code == 401
+
+
+async def test_pairing_is_rate_limited_after_repeated_failures(
+    app_client: AsyncClient,
+):
+    for _ in range(10):
+        response = await add_terminal(app_client, "000000", "T1")
+        assert response.status_code == 401
+
+    pairing_code = await get_pairing_code(app_client)
+    response = await add_terminal(app_client, pairing_code["code"], "T1")
+    assert response.status_code == 429
+
+
+async def test_pairing_code_generation_rejects_get(app_client: AsyncClient):
+    response = await app_client.get("protected/terminals/pairing-code")
+    assert response.status_code == 405
 
 
 async def test_pairing_wrong_code_does_not_leak_valid_code(app_client: AsyncClient):

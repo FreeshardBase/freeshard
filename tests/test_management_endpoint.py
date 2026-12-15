@@ -20,7 +20,7 @@ async def test_install_app(api_client: AsyncClient, requests_mock):
 
 
 async def test_make_pairing_code(app_client: AsyncClient, requests_mock):
-    pairing_code_response = await app_client.get(
+    pairing_code_response = await app_client.post(
         "management/pairing_code", headers={"authorization": "constantSharedSecret"}
     )
     pairing_code_response.raise_for_status()
