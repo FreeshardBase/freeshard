@@ -66,15 +66,17 @@ async def redeem_pairing_code(incoming_code: str):
             existing_pairing_code.code.encode(), incoming_code.encode()
         ):
             failed_attempts = stored.get("failed_attempts", 0) + 1
+            outcome = "code still active"
             if failed_attempts >= MAX_FAILED_ATTEMPTS:
                 await database.remove_value(STORE_KEY_PAIRING_CODE)
+                outcome = "code burned"
             else:
                 await database.set_value(
                     STORE_KEY_PAIRING_CODE,
                     {**stored, "failed_attempts": failed_attempts},
                 )
             raise InvalidPairingCode(
-                f"wrong code, {failed_attempts} failed attempt(s) on the active code"
+                f"wrong code, {failed_attempts} failed attempt(s) on the active code ({outcome})"
             )
         if datetime.now(timezone.utc) > existing_pairing_code.valid_until:
             raise PairingCodeExpired("the active pairing code is expired")

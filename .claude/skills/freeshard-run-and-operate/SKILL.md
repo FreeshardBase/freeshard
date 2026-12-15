@@ -87,7 +87,7 @@ docker compose logs shard_core | grep -A5 -B25 "pair?code"
 Missed the window? Get a fresh pairing code any time from inside the docker network (README.md:125):
 
 ```bash
-docker run --rm -it --network portal curlimages/curl "http://shard_core/protected/terminals/pairing-code"
+docker run --rm -it --network portal curlimages/curl -X POST "http://shard_core/protected/terminals/pairing-code"
 ```
 
 This works because auth is enforced only by Traefik forwardAuth — requests inside the `portal` network hit shard_core's port 80 directly and bypass all auth **by design**. Never publish shard_core's port to the host. (Route: POST `/protected/terminals/pairing-code`, web/protected/terminals.py:68; default validity 600 s.)
