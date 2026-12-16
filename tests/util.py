@@ -34,7 +34,7 @@ async def pair_new_terminal(
 
 async def get_pairing_code(api_client: AsyncClient, deadline=None):
     params = {"deadline": deadline} if deadline else {}
-    response = await api_client.post("protected/terminals/pairing-code", params=params)
+    response = await api_client.get("protected/terminals/pairing-code", params=params)
     response.raise_for_status()
     return response.json()
 

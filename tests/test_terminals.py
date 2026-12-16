@@ -200,11 +200,6 @@ async def test_pairing_is_rate_limited_after_repeated_failures(
     assert response.status_code == 429
 
 
-async def test_pairing_code_generation_rejects_get(app_client: AsyncClient):
-    response = await app_client.get("protected/terminals/pairing-code")
-    assert response.status_code == 405
-
-
 async def test_pairing_wrong_code_does_not_leak_valid_code(app_client: AsyncClient):
     pairing_code = await get_pairing_code(app_client)
 
