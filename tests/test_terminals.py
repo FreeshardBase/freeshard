@@ -126,7 +126,10 @@ async def test_pairing_wrong_code(app_client: AsyncClient):
 
     response = await add_terminal(app_client, f'wrong{pairing_code["code"][5:]}', "T1")
     assert response.status_code == 401
-    assert response.json()["detail"] == "This pairing code is not valid."
+    assert (
+        response.json()["detail"]
+        == "This pairing code is not valid. 2 attempt(s) left before it is invalidated."
+    )
 
     response = await app_client.get("protected/terminals")
     assert len(response.json()) == 0
@@ -146,10 +149,32 @@ async def test_pairing_code_is_burned_after_three_wrong_guesses(
         response = await add_terminal(app_client, wrong, "T1")
         assert response.status_code == 401
 
+    assert response.json()["detail"] == (
+        "This pairing code is no longer valid. "
+        "Generate a new code on your shard and try again."
+    )
+
     response = await add_terminal(app_client, pairing_code["code"], "T1")
     assert response.status_code == 401
     response = await app_client.get("protected/terminals")
     assert len(response.json()) == 0
+
+
+async def test_pairing_wrong_guess_response_counts_down_remaining_attempts(
+    app_client: AsyncClient,
+):
+    pairing_code = await get_pairing_code(app_client)
+    wrong = _wrong_code(pairing_code["code"])
+
+    response = await add_terminal(app_client, wrong, "T1")
+    assert response.json()["detail"] == (
+        "This pairing code is not valid. 2 attempt(s) left before it is invalidated."
+    )
+
+    response = await add_terminal(app_client, wrong, "T1")
+    assert response.json()["detail"] == (
+        "This pairing code is not valid. 1 attempt(s) left before it is invalidated."
+    )
 
 
 async def test_pairing_code_survives_two_wrong_guesses(app_client: AsyncClient):

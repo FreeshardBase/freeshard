@@ -38,13 +38,10 @@ async def make_pairing_code(deadline: int = None):
     pairing_code = PairingCode(
         code=("".join(random.choices(string.digits, k=6))),
         created=now,
-        valid_until=now
-        + timedelta(seconds=deadline or settings().terminal.pairing_code_deadline),
+        valid_until=now + timedelta(seconds=deadline or settings().terminal.pairing_code_deadline),
     )
     async with _redeem_lock:
-        await database.set_value(
-            STORE_KEY_PAIRING_CODE, {**pairing_code.model_dump(), "failed_attempts": 0}
-        )
+        await database.set_value(STORE_KEY_PAIRING_CODE, {**pairing_code.model_dump(), "failed_attempts": 0})
     return pairing_code
 
 
@@ -62,21 +59,22 @@ async def redeem_pairing_code(incoming_code: str):
         except KeyError:
             raise InvalidPairingCode("no pairing code was issued yet")
         existing_pairing_code = PairingCode(**stored)
-        if not secrets.compare_digest(
-            existing_pairing_code.code.encode(), incoming_code.encode()
-        ):
+        if not secrets.compare_digest(existing_pairing_code.code.encode(), incoming_code.encode()):
             failed_attempts = stored.get("failed_attempts", 0) + 1
-            outcome = "code still active"
             if failed_attempts >= MAX_FAILED_ATTEMPTS:
                 await database.remove_value(STORE_KEY_PAIRING_CODE)
-                outcome = "code burned"
-            else:
-                await database.set_value(
-                    STORE_KEY_PAIRING_CODE,
-                    {**stored, "failed_attempts": failed_attempts},
+                raise InvalidPairingCode(
+                    f"wrong code, {failed_attempts} failed attempt(s) on the active code (code burned)",
+                    attempts_remaining=0,
+                    burned=True,
                 )
+            await database.set_value(
+                STORE_KEY_PAIRING_CODE,
+                {**stored, "failed_attempts": failed_attempts},
+            )
             raise InvalidPairingCode(
-                f"wrong code, {failed_attempts} failed attempt(s) on the active code ({outcome})"
+                f"wrong code, {failed_attempts} failed attempt(s) on the active code (code still active)",
+                attempts_remaining=MAX_FAILED_ATTEMPTS - failed_attempts,
             )
         if datetime.now(timezone.utc) > existing_pairing_code.valid_until:
             raise PairingCodeExpired("the active pairing code is expired")
@@ -149,7 +147,10 @@ async def _ensure_jwt_secret():
 
 
 class InvalidPairingCode(Exception):
-    pass
+    def __init__(self, message, *, attempts_remaining: int = None, burned: bool = False):
+        super().__init__(message)
+        self.attempts_remaining = attempts_remaining
+        self.burned = burned
 
 
 class PairingCodeExpired(Exception):
