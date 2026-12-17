@@ -101,6 +101,8 @@ class ShardBase(BaseModel):
     delete_after: datetime | None = None
     shared_secret: str | None = None
     cloud: Cloud
+    # Where within the cloud the VM lives; None until a VM is created.
+    location: str | None = None
     volume_id: str | None = None
     volume_size_gb: int | None = None
     auto_managed: bool = True
@@ -172,6 +174,7 @@ class ShardCreateDb(BaseModel):
 class ShardUpdateDb(BaseModel):
     machine_id: str | None = None
     cloud: Cloud | None = None
+    location: str | None = None
     hash_id: str | None = None
     domain: str | None = None
     address: str | None = None
