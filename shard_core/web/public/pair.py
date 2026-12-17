@@ -36,7 +36,10 @@ async def add_terminal(code: str, terminal: InputTerminal, response: Response):
         log.info(e)
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
-            detail="This pairing code is not valid.",
+            detail={
+                "attempts_remaining": e.attempts_remaining,
+                "burned": e.burned,
+            },
         ) from e
 
     async with db_conn() as conn:

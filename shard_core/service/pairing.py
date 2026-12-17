@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import random
 import secrets
@@ -16,6 +17,12 @@ from shard_core.data_model.terminal import Terminal
 
 STORE_KEY_JWT_SECRET = "terminal_jwt_secret"
 STORE_KEY_PAIRING_CODE = "pairing_code"
+MAX_FAILED_ATTEMPTS = 3
+
+# Serialises the read-modify-write of the stored code so concurrent guesses
+# cannot each read the same attempt count. Process-local, like the shard's
+# single uvicorn worker.
+_redeem_lock = asyncio.Lock()
 
 log = logging.getLogger(__name__)
 
@@ -31,29 +38,46 @@ async def make_pairing_code(deadline: int = None):
     pairing_code = PairingCode(
         code=("".join(random.choices(string.digits, k=6))),
         created=now,
-        valid_until=now
-        + timedelta(seconds=deadline or settings().terminal.pairing_code_deadline),
+        valid_until=now + timedelta(seconds=deadline or settings().terminal.pairing_code_deadline),
     )
-    await database.set_value(STORE_KEY_PAIRING_CODE, pairing_code.model_dump())
+    async with _redeem_lock:
+        await database.set_value(STORE_KEY_PAIRING_CODE, {**pairing_code.model_dump(), "failed_attempts": 0})
     return pairing_code
 
 
 async def redeem_pairing_code(incoming_code: str):
-    try:
-        existing_pairing_code = PairingCode(
-            **await database.get_value(STORE_KEY_PAIRING_CODE)
-        )
-    except KeyError:
-        raise InvalidPairingCode("no pairing code was issued yet")
-    if existing_pairing_code.code != incoming_code:
-        raise InvalidPairingCode(
-            f"code ({incoming_code}) does not match existing code ({existing_pairing_code.code})"
-        )
-    if datetime.now(timezone.utc) > existing_pairing_code.valid_until:
-        raise PairingCodeExpired(
-            f"issued code ({existing_pairing_code.code}) is expired"
-        )
-    else:
+    """Spend the active pairing code, or raise.
+
+    A wrong guess counts against the active code; the MAX_FAILED_ATTEMPTS-th
+    one deletes it, so a guesser gets that many tries per code the owner
+    generates. The attempt count is stored with the code and updated under
+    _redeem_lock.
+    """
+    async with _redeem_lock:
+        try:
+            stored = await database.get_value(STORE_KEY_PAIRING_CODE)
+        except KeyError:
+            raise InvalidPairingCode("no pairing code was issued yet")
+        existing_pairing_code = PairingCode(**stored)
+        if not secrets.compare_digest(existing_pairing_code.code.encode(), incoming_code.encode()):
+            failed_attempts = stored.get("failed_attempts", 0) + 1
+            if failed_attempts >= MAX_FAILED_ATTEMPTS:
+                await database.remove_value(STORE_KEY_PAIRING_CODE)
+                raise InvalidPairingCode(
+                    f"wrong code, {failed_attempts} failed attempt(s) on the active code (code burned)",
+                    attempts_remaining=0,
+                    burned=True,
+                )
+            await database.set_value(
+                STORE_KEY_PAIRING_CODE,
+                {**stored, "failed_attempts": failed_attempts},
+            )
+            raise InvalidPairingCode(
+                f"wrong code, {failed_attempts} failed attempt(s) on the active code (code still active)",
+                attempts_remaining=MAX_FAILED_ATTEMPTS - failed_attempts,
+            )
+        if datetime.now(timezone.utc) > existing_pairing_code.valid_until:
+            raise PairingCodeExpired("the active pairing code is expired")
         await database.remove_value(STORE_KEY_PAIRING_CODE)
 
 
@@ -123,7 +147,10 @@ async def _ensure_jwt_secret():
 
 
 class InvalidPairingCode(Exception):
-    pass
+    def __init__(self, message, *, attempts_remaining: int = None, burned: bool = False):
+        super().__init__(message)
+        self.attempts_remaining = attempts_remaining
+        self.burned = burned
 
 
 class PairingCodeExpired(Exception):

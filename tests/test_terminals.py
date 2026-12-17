@@ -1,3 +1,4 @@
+import asyncio
 from time import sleep
 
 import responses
@@ -114,7 +115,7 @@ async def test_pairing_two_with_same_name(app_client: AsyncClient):
 async def test_pairing_no_code(app_client: AsyncClient):
     response = await add_terminal(app_client, "somecode", "T1")
     assert response.status_code == 401
-    assert response.json()["detail"] == "This pairing code is not valid."
+    assert response.json()["detail"] == {"attempts_remaining": None, "burned": False}
 
     response = await app_client.get("protected/terminals")
     assert len(response.json()) == 0
@@ -123,18 +124,89 @@ async def test_pairing_no_code(app_client: AsyncClient):
 async def test_pairing_wrong_code(app_client: AsyncClient):
     pairing_code = await get_pairing_code(app_client)
 
-    response = await add_terminal(app_client, f'wrong{pairing_code["code"][5:]}', "T1")
+    response = await add_terminal(app_client, f"wrong{pairing_code['code'][5:]}", "T1")
     assert response.status_code == 401
-    assert response.json()["detail"] == "This pairing code is not valid."
+    assert response.json()["detail"] == {"attempts_remaining": 2, "burned": False}
 
     response = await app_client.get("protected/terminals")
     assert len(response.json()) == 0
 
 
+def _wrong_code(code: str) -> str:
+    return f"{(int(code[0]) + 1) % 10}{code[1:]}"
+
+
+async def test_pairing_code_is_burned_after_three_wrong_guesses(
+    app_client: AsyncClient,
+):
+    pairing_code = await get_pairing_code(app_client)
+    wrong = _wrong_code(pairing_code["code"])
+
+    for _ in range(3):
+        response = await add_terminal(app_client, wrong, "T1")
+        assert response.status_code == 401
+
+    assert response.json()["detail"] == {"attempts_remaining": 0, "burned": True}
+
+    response = await add_terminal(app_client, pairing_code["code"], "T1")
+    assert response.status_code == 401
+    response = await app_client.get("protected/terminals")
+    assert len(response.json()) == 0
+
+
+async def test_pairing_wrong_guess_response_counts_down_remaining_attempts(
+    app_client: AsyncClient,
+):
+    pairing_code = await get_pairing_code(app_client)
+    wrong = _wrong_code(pairing_code["code"])
+
+    response = await add_terminal(app_client, wrong, "T1")
+    assert response.json()["detail"] == {"attempts_remaining": 2, "burned": False}
+
+    response = await add_terminal(app_client, wrong, "T1")
+    assert response.json()["detail"] == {"attempts_remaining": 1, "burned": False}
+
+
+async def test_pairing_code_survives_two_wrong_guesses(app_client: AsyncClient):
+    pairing_code = await get_pairing_code(app_client)
+    wrong = _wrong_code(pairing_code["code"])
+
+    for _ in range(2):
+        await add_terminal(app_client, wrong, "T1")
+
+    response = await add_terminal(app_client, pairing_code["code"], "T1")
+    assert response.status_code == 201
+
+
+async def test_new_pairing_code_gets_its_own_attempt_budget(app_client: AsyncClient):
+    first = await get_pairing_code(app_client)
+    for _ in range(2):
+        await add_terminal(app_client, _wrong_code(first["code"]), "T1")
+
+    second = await get_pairing_code(app_client)
+    for _ in range(2):
+        await add_terminal(app_client, _wrong_code(second["code"]), "T1")
+
+    response = await add_terminal(app_client, second["code"], "T1")
+    assert response.status_code == 201
+
+
+async def test_concurrent_wrong_guesses_cannot_exceed_the_attempt_budget(
+    app_client: AsyncClient,
+):
+    pairing_code = await get_pairing_code(app_client)
+    wrong = _wrong_code(pairing_code["code"])
+
+    await asyncio.gather(*(add_terminal(app_client, wrong, "T1") for _ in range(3)))
+
+    response = await add_terminal(app_client, pairing_code["code"], "T1")
+    assert response.status_code == 401
+
+
 async def test_pairing_wrong_code_does_not_leak_valid_code(app_client: AsyncClient):
     pairing_code = await get_pairing_code(app_client)
 
-    wrong_code = f'{(int(pairing_code["code"][0]) + 1) % 10}{pairing_code["code"][1:]}'
+    wrong_code = f"{(int(pairing_code['code'][0]) + 1) % 10}{pairing_code['code'][1:]}"
     response = await add_terminal(app_client, wrong_code, "T1")
     assert response.status_code == 401
     assert pairing_code["code"] not in response.text
@@ -162,9 +234,7 @@ async def test_authorization_missing_header(app_client: AsyncClient):
 
 
 async def test_authorization_wrong_header_prefix(app_client: AsyncClient):
-    response = await app_client.get(
-        "internal/authenticate_terminal", headers={"Authorization": "Beerer foobar"}
-    )
+    response = await app_client.get("internal/authenticate_terminal", headers={"Authorization": "Beerer foobar"})
     assert response.status_code == 401
 
 
@@ -193,12 +263,8 @@ async def test_authorization_deleted_terminal(app_client: AsyncClient):
     assert response.status_code == 401
 
 
-async def test_pairing_with_profile_missing_owner(
-    requests_mock, app_client: AsyncClient
-):
-    shard_without_owner = ShardDb.model_validate(
-        mock_shard.model_dump(exclude={"owner_name"})
-    )
+async def test_pairing_with_profile_missing_owner(requests_mock, app_client: AsyncClient):
+    shard_without_owner = ShardDb.model_validate(mock_shard.model_dump(exclude={"owner_name"}))
     with requests_mock_context(shard=shard_without_owner):
         t_name = "T1"
         await pair_new_terminal(app_client, t_name)
@@ -211,12 +277,8 @@ async def test_pairing_with_profile_missing_owner(
         assert response.json()["pending_email"] == "testowner@foobar.com"
 
 
-async def test_pairing_with_profile_missing_email(
-    requests_mock, app_client: AsyncClient
-):
-    shard_without_email = ShardDb.model_validate(
-        mock_shard.model_dump(exclude={"owner_email"})
-    )
+async def test_pairing_with_profile_missing_email(requests_mock, app_client: AsyncClient):
+    shard_without_email = ShardDb.model_validate(mock_shard.model_dump(exclude={"owner_email"}))
     with requests_mock_context(shard=shard_without_email):
         t_name = "T1"
         await pair_new_terminal(app_client, t_name)
@@ -230,9 +292,7 @@ async def test_pairing_with_profile_missing_email(
         assert response.json()["pending_email"] is None
 
 
-async def test_pairing_still_succeeds_when_the_verification_send_fails(
-    requests_mock, app_client: AsyncClient
-):
+async def test_pairing_still_succeeds_when_the_verification_send_fails(requests_mock, app_client: AsyncClient):
     """async_on_first_terminal_add is awaited synchronously inside the pairing
     request (web/public/pair.py), so a controller that can't send mail right
     now must not stop pairing from completing. The owner still ends up with a
@@ -255,9 +315,7 @@ async def test_pairing_still_succeeds_when_the_verification_send_fails(
 async def test_last_connection(api_client: AsyncClient):
     t_name = "T1"
     await pair_new_terminal(api_client, t_name)
-    last_connection_0 = Terminal(
-        **(await api_client.get(f"protected/terminals/name/{t_name}")).json()
-    ).last_connection
+    last_connection_0 = Terminal(**(await api_client.get(f"protected/terminals/name/{t_name}")).json()).last_connection
 
     response = await api_client.post("protected/apps/mock_app")
     response.raise_for_status()
@@ -269,9 +327,7 @@ async def test_last_connection(api_client: AsyncClient):
             (await api_client.get(f"protected/terminals/name/{t_name}")).json()["id"],
             {"last_connection": None},
         )
-    last_connection_missing = Terminal(
-        **(await api_client.get(f"protected/terminals/name/{t_name}")).json()
-    )
+    last_connection_missing = Terminal(**(await api_client.get(f"protected/terminals/name/{t_name}")).json())
     assert not last_connection_missing.last_connection
 
     sleep(0.1)
@@ -285,15 +341,11 @@ async def test_last_connection(api_client: AsyncClient):
             },
         )
     ).status_code == status.HTTP_200_OK
-    last_connection_1 = Terminal(
-        **(await api_client.get(f"protected/terminals/name/{t_name}")).json()
-    ).last_connection
+    last_connection_1 = Terminal(**(await api_client.get(f"protected/terminals/name/{t_name}")).json()).last_connection
 
     sleep(0.1)
 
-    last_connection_2 = Terminal(
-        **(await api_client.get(f"protected/terminals/name/{t_name}")).json()
-    ).last_connection
+    last_connection_2 = Terminal(**(await api_client.get(f"protected/terminals/name/{t_name}")).json()).last_connection
 
     sleep(0.1)
 
@@ -306,10 +358,6 @@ async def test_last_connection(api_client: AsyncClient):
             },
         )
     ).status_code == status.HTTP_200_OK
-    last_connection_3 = Terminal(
-        **(await api_client.get(f"protected/terminals/name/{t_name}")).json()
-    ).last_connection
+    last_connection_3 = Terminal(**(await api_client.get(f"protected/terminals/name/{t_name}")).json()).last_connection
 
-    assert (
-        last_connection_0 < last_connection_1 == last_connection_2 < last_connection_3
-    )
+    assert last_connection_0 < last_connection_1 == last_connection_2 < last_connection_3
