@@ -42,13 +42,13 @@ async def add_terminal(code: str, terminal: InputTerminal, response: Response):
     except pairing.InvalidPairingCode as e:
         _failed_redemptions.try_acquire()
         log.info(e)
-        if e.burned:
-            detail = "This pairing code is no longer valid. Generate a new code on your shard and try again."
-        elif e.attempts_remaining is not None:
-            detail = f"This pairing code is not valid. {e.attempts_remaining} attempt(s) left before it is invalidated."
-        else:
-            detail = "This pairing code is not valid."
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=detail) from e
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "attempts_remaining": e.attempts_remaining,
+                "burned": e.burned,
+            },
+        ) from e
 
     async with db_conn() as conn:
         # the owner user always exists here — created at startup, before pairing
