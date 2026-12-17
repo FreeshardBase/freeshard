@@ -9,7 +9,6 @@ from shard_core.database import users as db_users
 from shard_core.data_model.identity import Identity
 from shard_core.data_model.terminal import Terminal, InputTerminal
 from shard_core.service import pairing
-from shard_core.util.misc import SlidingWindow
 from shard_core.util.signals import (
     async_on_first_terminal_add,
     on_terminals_update,
@@ -18,10 +17,6 @@ from shard_core.util.signals import (
 
 log = logging.getLogger(__name__)
 
-# Shard-wide cap on failed redemptions, across codes: burning a code after a few
-# failures bounds guesses per code, this bounds how fast new codes can be probed.
-_failed_redemptions = SlidingWindow(limit=10, window=60)
-
 router = APIRouter(
     prefix="/pair",
 )
@@ -29,8 +24,6 @@ router = APIRouter(
 
 @router.post("/terminal", status_code=status.HTTP_201_CREATED)
 async def add_terminal(code: str, terminal: InputTerminal, response: Response):
-    if _failed_redemptions.exhausted():
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS)
     try:
         await pairing.redeem_pairing_code(code)
     except pairing.PairingCodeExpired as e:
@@ -40,7 +33,6 @@ async def add_terminal(code: str, terminal: InputTerminal, response: Response):
             detail="This pairing code has expired. Generate a new code on your shard and try again.",
         ) from e
     except pairing.InvalidPairingCode as e:
-        _failed_redemptions.try_acquire()
         log.info(e)
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
