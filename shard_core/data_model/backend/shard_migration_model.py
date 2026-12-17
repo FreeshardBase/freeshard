@@ -39,9 +39,11 @@ class ShardMigrationDb(BaseModel):
     status: ShardMigrationStatus
     created_at: datetime
     source_cloud: Cloud
+    source_location: str | None = None
     source_machine_id: str
     source_volume_id: str | None = None
     target_cloud: Cloud
+    target_location: str | None = None
     target_machine_id: str | None = None
     target_volume_id: str | None = None
     target_volume_size_gb: int
@@ -63,6 +65,7 @@ class ShardMigrationCreateDb(BaseModel):
     shard_id: int
     status: ShardMigrationStatus
     source_cloud: Cloud
+    source_location: str | None = None
     source_machine_id: str
     source_volume_id: str | None = None
     target_cloud: Cloud
@@ -72,6 +75,7 @@ class ShardMigrationCreateDb(BaseModel):
 
 class ShardMigrationUpdateDb(BaseModel):
     status: ShardMigrationStatus | None = None
+    target_location: str | None = None
     target_machine_id: str | None = None
     target_volume_id: str | None = None
     last_sync_started_at: datetime | None = None
