@@ -118,6 +118,7 @@ def _add_http_section(model: t.Model, portal: SafeIdentity):
             root=t.HttpMiddlewareItem9(
                 forwardAuth=t.ForwardAuthMiddleware(
                     address="http://shard_core/internal/auth",
+                    authResponseHeaders=["Cookie"],
                     authResponseHeadersRegex="^X-Ptl-.*",
                 )
             )

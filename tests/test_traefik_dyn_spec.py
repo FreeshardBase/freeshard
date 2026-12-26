@@ -54,6 +54,9 @@ async def test_template_is_written(api_client):
             "auth-management",
         }
         assert "authResponseHeadersRegex" in out_middlewares["auth"]["forwardAuth"]
+        assert out_middlewares["auth"]["forwardAuth"]["authResponseHeaders"] == [
+            "Cookie"
+        ]
 
         out_services_http: dict = output["http"]["services"]
         assert set(out_services_http.keys()) == {
