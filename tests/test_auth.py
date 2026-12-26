@@ -160,6 +160,26 @@ async def test_terminal_cookie_is_stripped_but_still_authorizes(
     assert jwt not in response.headers["Cookie"]
 
 
+async def test_cookies_split_over_several_headers_are_all_kept_and_stripped(
+    api_client: AsyncClient,
+):
+    await install_app(api_client, "mock_app")
+    await pair_new_terminal(api_client)
+    jwt = api_client.cookies["authorization"]
+    api_client.cookies.clear()
+
+    response = await api_client.get(
+        "internal/auth",
+        headers=[
+            *_AUTH_HEADERS.items(),
+            ("Cookie", f"authorization={jwt}"),
+            ("Cookie", "a=1"),
+        ],
+    )
+
+    assert response.headers["Cookie"] == "a=1"
+
+
 async def test_terminal_cookie_alone_leaves_no_cookie_header(api_client: AsyncClient):
     await install_app(api_client, "mock_app")
     await pair_new_terminal(api_client)

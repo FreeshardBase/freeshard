@@ -113,7 +113,9 @@ async def authenticate_and_authorize(
         f"granted auth for {x_forwarded_host}{x_forwarded_uri} with headers {response.headers.items()}"
     )
 
-    remaining_cookies = _without_terminal_cookie(request.headers.get("cookie"))
+    remaining_cookies = _without_terminal_cookie(
+        "; ".join(request.headers.getlist("cookie"))
+    )
     if remaining_cookies:
         response.headers["Cookie"] = remaining_cookies
 
