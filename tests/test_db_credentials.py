@@ -13,6 +13,7 @@ from shard_core.database.credentials import (
     pending_file,
     resolve_db_password,
 )
+from shard_core.settings import settings
 from tests.conftest import settings_override
 
 ROLE = "shard_core_login_test"
@@ -144,3 +145,16 @@ def test_failed_promotion_still_returns_working_password(login_role, mocker):
 
     assert resolve_db_password() == ROLE_PASSWORD
     assert pending_file().exists()
+
+
+def test_password_file_that_is_a_directory_falls_through(postgres_db):
+    password_file().mkdir(parents=True)
+
+    assert resolve_db_password() == postgres_db["password"]
+
+
+def test_file_locations_under_core():
+    core = Path(settings().path_root) / "core"
+
+    assert password_file() == core / "db_password"
+    assert pending_file() == core / "db_password.pending"
