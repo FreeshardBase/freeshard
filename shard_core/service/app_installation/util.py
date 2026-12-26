@@ -85,6 +85,7 @@ async def render_all_docker_compose_templates():
     async with db_conn() as conn:
         all_apps = await db_installed_apps.get_all(conn)
     installed_apps = [InstalledApp.model_validate(a) for a in all_apps]
+    rendered = 0
     for app in installed_apps:
         template_file = (
             get_installed_apps_path() / app.name / "docker-compose.yml.template"
@@ -92,9 +93,12 @@ async def render_all_docker_compose_templates():
         if template_file.exists():
             try:
                 await render_docker_compose_template(app)
+                rendered += 1
             except Exception as e:
                 log.error(f"could not re-render docker-compose for {app.name}: {e!r}")
-    log.info(f"re-rendered docker-compose files for {len(installed_apps)} apps")
+    log.info(
+        f"re-rendered docker-compose files for {rendered} of {len(installed_apps)} apps"
+    )
 
 
 async def render_docker_compose_template(app: InstalledApp):

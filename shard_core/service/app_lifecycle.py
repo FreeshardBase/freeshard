@@ -68,6 +68,8 @@ async def control_apps():
         return_exceptions=True,
     )
     for app, result in zip(installed_apps, results):
+        if isinstance(result, asyncio.CancelledError):
+            raise result
         if isinstance(result, Exception):
             log.error(f"control pass failed for {app.name}: {result!r}")
     if pressure_high:
