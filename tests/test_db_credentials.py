@@ -129,3 +129,18 @@ def test_migrate_failure_logs_no_password(login_role, caplog):
 
 def test_migrate_accepts_password_needing_url_quoting(login_role):
     migrate(ROLE_PASSWORD)
+
+
+def test_unreadable_password_file_falls_through(postgres_db):
+    password_file().parent.mkdir(parents=True, exist_ok=True)
+    password_file().write_bytes(b"\xff\xfe")
+
+    assert resolve_db_password() == postgres_db["password"]
+
+
+def test_failed_promotion_still_returns_working_password(login_role, mocker):
+    _write(pending_file(), ROLE_PASSWORD)
+    mocker.patch("os.replace", side_effect=PermissionError("read-only"))
+
+    assert resolve_db_password() == ROLE_PASSWORD
+    assert pending_file().exists()

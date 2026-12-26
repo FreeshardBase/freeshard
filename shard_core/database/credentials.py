@@ -44,7 +44,10 @@ def db_conninfo(password: str) -> str:
 def _read_password(path: Path) -> str | None:
     try:
         content = path.read_text().strip()
-    except OSError:
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        log.warning(f"cannot read {path.name}: {e}")
         return None
     return content or None
 
@@ -53,7 +56,8 @@ def _can_log_in(password: str) -> bool:
     try:
         with psycopg.connect(db_conninfo(password), connect_timeout=10):
             return True
-    except psycopg.OperationalError:
+    except psycopg.OperationalError as e:
+        log.warning(f"database login failed: {str(e).strip()}")
         return False
 
 
@@ -71,8 +75,11 @@ def resolve_db_password() -> str:
 
     pending = _read_password(pend_file)
     if pending and _can_log_in(pending):
-        os.replace(pend_file, pwd_file)
-        log.info("database password promoted from pending file")
+        try:
+            os.replace(pend_file, pwd_file)
+            log.info("database password promoted from pending file")
+        except OSError as e:
+            log.warning(f"cannot promote {pend_file.name}: {e}")
         return pending
 
     configured = settings().db.password

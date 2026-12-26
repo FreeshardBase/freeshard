@@ -14,7 +14,7 @@ def migrate(password: str):
     db = settings().db
     conn_string = (
         f"postgresql+psycopg://{quote(db.user, safe='')}:{quote(password, safe='')}"
-        f"@{db.host}:{db.port}/{quote(db.dbname, safe='')}"
+        f"@{db.host}:{db.port}/{db.dbname}"
     )
     try:
         backend = get_backend(conn_string)
