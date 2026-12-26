@@ -60,7 +60,7 @@ shard_core has no authentication middleware, and no route declares an authentica
 | `/core/public/...` | `strip`, `auth-public` | Everyone. Sets `X-Ptl-Client-Type` to `public` and removes `X-Ptl-Client-Id` and `X-Ptl-Client-Name`, so a caller cannot claim an identity. |
 | `/core/protected/...` | `strip`, `auth-private`, forwardAuth to `/internal/authenticate_terminal` | A valid terminal JWT cookie. Passes the terminal on as `X-Ptl-Client-{Type,Id,Name}`. |
 | `/core/management/...` | `strip`, `auth-management`, forwardAuth to `/internal/authenticate_management` | The controller's shared secret. |
-| `<app>.<domain>` | `app-error`, `auth`, forwardAuth to `/internal/auth` | Per path, as the app's `app_meta.json` declares it: public, private (a terminal) or peer. |
+| `<app>.<domain>` | `app-error`, `auth`, forwardAuth to `/internal/auth` | Per path, as the app's `app_meta.json` declares it: public, private (a terminal) or peer. Never passes the terminal JWT on: no `authorization` cookie pair reaches an app backend (see below). |
 | `<app>.<domain>` on port 8883 (MQTT) | none, a TCP router | Everyone. Traefik hands the connection to the app without asking shard_core. |
 | `traefik.<domain>` | `auth-private` | A valid terminal JWT cookie. |
 | Any other request | none, a catch-all router at the lowest priority | Everyone. Serves web-terminal or Sundial. |
@@ -70,6 +70,10 @@ The `/core/*` routers match on path alone, so they answer on every host: on the 
 `/internal` is never routed from outside. It is the surface Traefik and the apps call over the `portal` Docker network. A route is therefore exactly as protected as the router prefix it is mounted under.
 
 The boundary holds only for traffic that comes through Traefik. Apps currently join the same `portal` network as shard_core and can call any route directly, and hardening for that is planned (#126). *(Confirmed 2026-11-08 — the code cannot distinguish an accepted gap from a permission.)* A handler that reads `X-Ptl-Client-*` (`web/protected/backup.py`) trusts a value any app on that network can forge. The same network reaches Traefik's own API: the static config serves it with `api.insecure: true`, where any app can read the full routing table without passing the `auth-private` router in front of `traefik.<domain>` (#198).
+
+### The terminal JWT never reaches an app backend
+
+The terminal JWT is the owner's credential for the whole shard and has no expiry, so an app backend must never be able to read it from a request. Every successful `/internal/auth` response returns a `Cookie` header rebuilt from the incoming one with each pair named exactly `authorization` (case-sensitive, the name the shard sets) removed; all other pairs keep their bytes and order. The `auth` middleware names `Cookie` in `authResponseHeaders`, and Traefik deletes the request's own copy of every named header before copying the response's, so shard_core returns the rebuilt header whenever any other cookie remains and none when the shard's cookie was the only one. The decision to admit a request reads the cookie before it is stripped, so private paths still admit the owner. The strip is string work only and adds no database access (see below). It applies equally to websocket upgrades, which pass through the same forwardAuth. An app that sets its own cookie named `authorization` would lose it; none of the store apps does. Traefik and shard_core still see the raw cookie, which matters only if access logging is turned on.
 
 ### The auth path does no per-request database work
 
