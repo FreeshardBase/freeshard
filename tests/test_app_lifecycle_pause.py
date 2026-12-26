@@ -390,3 +390,69 @@ async def test_demote_lru_demotes_exactly_one_app_per_cycle(docker_mocks):
         await app_lifecycle._demote_lru(apps)
     assert docker_mocks["pause"].await_count == 1
     docker_mocks["pause"].assert_awaited_once_with("a")
+
+
+def _missing_manifest(name: str):
+    raise app_tools.MetadataNotFound(name)
+
+
+def _meta_by_name(broken: set[str]):
+    def read(name: str) -> AppMeta:
+        if name in broken:
+            raise app_tools.MetadataNotFound(name)
+        return _meta(Lifecycle())
+
+    return read
+
+
+async def test_demote_lru_leaves_out_app_with_unreadable_manifest(docker_mocks):
+    # the unreadable app is the LRU one; it must not stop the demotion of the rest
+    apps = [
+        _app("broken", Status.RUNNING, idle=500),
+        _app("healthy", Status.RUNNING, idle=100),
+    ]
+    with patch.object(
+        app_lifecycle, "get_app_metadata", side_effect=_meta_by_name({"broken"})
+    ):
+        await app_lifecycle._demote_lru(apps)
+    docker_mocks["pause"].assert_awaited_once_with("healthy")
+    docker_mocks["stop"].assert_not_awaited()
+
+
+async def test_control_apps_runs_remaining_passes_and_demotion_despite_broken_app(
+    docker_mocks,
+):
+    rows = [
+        {"name": "broken", "status": Status.RUNNING},
+        {"name": "healthy", "status": Status.RUNNING},
+    ]
+    _app("broken", Status.RUNNING, idle=500)
+    _app("healthy", Status.RUNNING, idle=7)
+    with (
+        settings_override(PAUSE_ON),
+        patch.object(app_lifecycle, "db_conn"),
+        patch.object(
+            app_lifecycle.db_installed_apps, "get_all", new=AsyncMock(return_value=rows)
+        ),
+        patch.object(
+            app_lifecycle.memory_pressure, "read_memory_pressure", return_value=50.0
+        ),
+        patch.object(
+            app_lifecycle, "get_app_metadata", side_effect=_meta_by_name({"broken"})
+        ),
+    ):
+        await app_lifecycle.control_apps()
+    # healthy: paused by its own idle pass, then again as the pressure victim
+    assert docker_mocks["pause"].await_count == 2
+    assert all(c.args == ("healthy",) for c in docker_mocks["pause"].await_args_list)
+
+
+async def test_low_disk_stops_app_with_unreadable_manifest(docker_mocks):
+    app = _app("broken", Status.RUNNING, idle=0)
+    with (
+        patch.object(app_lifecycle.disk, "current_disk_usage") as usage,
+        patch.object(app_lifecycle, "get_app_metadata", side_effect=_missing_manifest),
+    ):
+        usage.disk_space_low = True
+        await app_lifecycle._control_app_time(app, pause_enabled=True)
+    docker_mocks["stop"].assert_awaited_once_with("broken")
