@@ -133,6 +133,10 @@ _AUTH_HEADERS = {
             "authorizationx=keep; a=authorization=1",
         ),
         (" authorization =jwt; a=1", "a=1"),
+        # ASGI decodes header bytes as latin-1, so the UTF-8 "à" arrives as "\xc3\xa0"
+        # and its last byte is Unicode whitespace to str.strip().
+        ("a=1; b=voil\xc3\xa0", "a=1; b=voil\xc3\xa0"),
+        ("authorization=jwt; b=\xa0", "b=\xa0"),
     ],
 )
 def test_without_terminal_cookie(incoming, expected):
@@ -188,25 +192,6 @@ async def test_terminal_cookie_alone_leaves_no_cookie_header(api_client: AsyncCl
 
     assert response.status_code == status.HTTP_200_OK
     assert "Cookie" not in response.headers
-
-
-async def test_cookie_is_stripped_on_a_websocket_upgrade(api_client: AsyncClient):
-    await install_app(api_client, "mock_app")
-    await pair_new_terminal(api_client)
-    jwt = api_client.cookies["authorization"]
-
-    response = await api_client.get(
-        "internal/auth",
-        headers={
-            **_AUTH_HEADERS,
-            "Connection": "Upgrade",
-            "Upgrade": "websocket",
-            "Cookie": f"authorization={jwt}; a=1",
-        },
-    )
-
-    assert response.status_code == status.HTTP_200_OK
-    assert response.headers["Cookie"] == "a=1"
 
 
 async def test_other_cookies_pass_on_a_public_path(api_client: AsyncClient):

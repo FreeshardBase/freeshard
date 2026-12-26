@@ -138,7 +138,7 @@ def _without_terminal_cookie(cookie_header: Optional[str]) -> str:
         for pair in cookie_header.split(";")
         if pair.partition("=")[0].strip() != TERMINAL_COOKIE_NAME
     ]
-    return ";".join(kept).strip() if any(p.strip() for p in kept) else ""
+    return ";".join(kept).strip(" \t") if any(p.strip(" \t") for p in kept) else ""
 
 
 async def _match_app(x_forwarded_host) -> InstalledApp:
