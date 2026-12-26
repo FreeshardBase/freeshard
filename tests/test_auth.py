@@ -107,6 +107,105 @@ async def test_headers(api_client: AsyncClient):
     assert response_auth.headers["X-Ptl-Foo"] == "bar"
 
 
+_AUTH_HEADERS = {
+    "X-Forwarded-Host": "mock_app.myshard.org",
+    "X-Forwarded-Uri": "/private",
+}
+
+
+@pytest.mark.parametrize(
+    "incoming, expected",
+    [
+        (None, ""),
+        ("", ""),
+        ("authorization=jwt", ""),
+        ("authorization=a; authorization=b", ""),
+        ("a=1; authorization=jwt", "a=1"),
+        ("authorization=jwt; a=1", "a=1"),
+        ("a=1; authorization=jwt; b=2;c=3", "a=1; b=2;c=3"),
+        ('a=1;authorization=jwt;b="x y"', 'a=1;b="x y"'),
+        (
+            "Authorization=keep; xauthorization=keep",
+            "Authorization=keep; xauthorization=keep",
+        ),
+        (
+            "authorizationx=keep; a=authorization=1",
+            "authorizationx=keep; a=authorization=1",
+        ),
+        (" authorization =jwt; a=1", "a=1"),
+        # ASGI decodes header bytes as latin-1, so the UTF-8 "à" arrives as "\xc3\xa0"
+        # and its last byte is Unicode whitespace to str.strip().
+        ("a=1; b=voil\xc3\xa0", "a=1; b=voil\xc3\xa0"),
+        ("authorization=jwt; b=\xa0", "b=\xa0"),
+    ],
+)
+def test_without_terminal_cookie(incoming, expected):
+    assert auth_module._without_terminal_cookie(incoming) == expected
+
+
+async def test_terminal_cookie_is_stripped_but_still_authorizes(
+    api_client: AsyncClient,
+):
+    await install_app(api_client, "mock_app")
+    await pair_new_terminal(api_client)
+    jwt = api_client.cookies["authorization"]
+
+    response = await api_client.get(
+        "internal/auth",
+        headers={
+            **_AUTH_HEADERS,
+            "Cookie": f"session=abc; authorization={jwt}; theme=dark",
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.headers["X-Ptl-Client-Type"] == "terminal"
+    assert response.headers["Cookie"] == "session=abc; theme=dark"
+    assert jwt not in response.headers["Cookie"]
+
+
+async def test_cookies_split_over_several_headers_are_all_kept_and_stripped(
+    api_client: AsyncClient,
+):
+    await install_app(api_client, "mock_app")
+    await pair_new_terminal(api_client)
+    jwt = api_client.cookies["authorization"]
+    api_client.cookies.clear()
+
+    response = await api_client.get(
+        "internal/auth",
+        headers=[
+            *_AUTH_HEADERS.items(),
+            ("Cookie", f"authorization={jwt}"),
+            ("Cookie", "a=1"),
+        ],
+    )
+
+    assert response.headers["Cookie"] == "a=1"
+
+
+async def test_terminal_cookie_alone_leaves_no_cookie_header(api_client: AsyncClient):
+    await install_app(api_client, "mock_app")
+    await pair_new_terminal(api_client)
+
+    response = await api_client.get("internal/auth", headers=_AUTH_HEADERS)
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "Cookie" not in response.headers
+
+
+async def test_other_cookies_pass_on_a_public_path(api_client: AsyncClient):
+    await install_app(api_client, "mock_app")
+
+    response = await api_client.get(
+        "internal/auth",
+        headers={**_AUTH_HEADERS, "X-Forwarded-Uri": "/pub", "Cookie": "a=1; b=2"},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.headers["Cookie"] == "a=1; b=2"
+
+
 async def test_fail_unknown_app(api_client: AsyncClient):
     assert (
         await api_client.get(
