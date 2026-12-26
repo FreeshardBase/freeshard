@@ -2,9 +2,7 @@
 
 Candidates are tried in a fixed order: the password file, the pending file, then
 the configured ``db.password``. The first that logs in wins and is used for both
-yoyo and the connection pool. Both files live under ``<path_root>/core`` with
-mode 0600. This module only reads them; the one write is promoting the pending
-file to the password file.
+yoyo and the connection pool. Both files live under ``<path_root>/core``.
 """
 
 import logging
@@ -52,12 +50,12 @@ def _read_password(path: Path) -> str | None:
     return content or None
 
 
-def _can_log_in(password: str) -> bool:
+def _can_log_in(password: str, source: str) -> bool:
     try:
         with psycopg.connect(db_conninfo(password), connect_timeout=10):
             return True
     except (psycopg.OperationalError, ValueError) as e:
-        log.warning(f"database login failed: {str(e).strip()}")
+        log.warning(f"database login with {source} failed: {str(e).strip()}")
         return False
 
 
@@ -70,11 +68,11 @@ def resolve_db_password() -> str:
     pwd_file, pend_file = password_file(), pending_file()
 
     from_file = _read_password(pwd_file)
-    if from_file and _can_log_in(from_file):
+    if from_file and _can_log_in(from_file, "password file"):
         return from_file
 
     pending = _read_password(pend_file)
-    if pending and _can_log_in(pending):
+    if pending and _can_log_in(pending, "pending file"):
         try:
             os.replace(pend_file, pwd_file)
             log.info("database password promoted from pending file")
@@ -83,7 +81,7 @@ def resolve_db_password() -> str:
         return pending
 
     configured = settings().db.password
-    if _can_log_in(configured):
+    if _can_log_in(configured, "configured password"):
         return configured
 
     raise psycopg.OperationalError(

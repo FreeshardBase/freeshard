@@ -79,6 +79,7 @@ def test_pending_file_used_when_password_file_is_absent(login_role):
 
     assert resolve_db_password() == ROLE_PASSWORD
     assert password_file().read_text() == ROLE_PASSWORD
+    assert not pending_file().exists()
 
 
 def test_configured_password_when_files_are_stale(postgres_db):
@@ -96,7 +97,7 @@ def test_empty_password_file_is_skipped(postgres_db):
     assert resolve_db_password() == postgres_db["password"]
 
 
-def test_never_writes_a_password(postgres_db):
+def test_no_files_are_created_when_none_exist(postgres_db):
     resolve_db_password()
 
     assert not password_file().exists()
