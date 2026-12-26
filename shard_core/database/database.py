@@ -16,6 +16,7 @@ from shard_core.database.connection import (
     make_and_open_connection_pool,
     close_connection_pool,
 )
+from shard_core.database.credentials import resolve_db_password
 from shard_core.database.migration import migrate
 from shard_core.database.tinydb_migration import migrate_tinydb_data
 from shard_core.database.db_snapshot import restore_db_snapshot
@@ -29,8 +30,9 @@ async def init_database():
 
     Call this once during app startup, before serving requests.
     """
-    migrate()
-    await make_and_open_connection_pool()
+    password = resolve_db_password()
+    migrate(password)
+    await make_and_open_connection_pool(password)
     await migrate_tinydb_data()
     await restore_db_snapshot()
     log.info("database initialized")
