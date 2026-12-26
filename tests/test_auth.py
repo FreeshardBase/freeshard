@@ -332,7 +332,10 @@ def test_match_path_keeps_a_trailing_slash_public_prefix_public(monkeypatch):
     )
 
     assert auth_module._match_path("/assets/", _FakeApp()).access == Access.PUBLIC
-    assert auth_module._match_path("/assets/app.js", _FakeApp()).access == Access.PUBLIC
+    assert (
+        auth_module._match_path("/assets/app.js", _FakeApp()).access
+        == Access.PUBLIC
+    )
     assert auth_module._match_path("/assets", _FakeApp()).access == Access.PRIVATE
 
 
