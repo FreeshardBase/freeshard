@@ -11,6 +11,7 @@ from shard_core.service.app_tools import (
     start_app,
     docker_stop_app,
     docker_pause_app,
+    MetadataNotFound,
     get_app_metadata,
     freeshard_version_is_compatible,
     size_is_compatible,
@@ -62,21 +63,26 @@ async def control_apps():
         for a in all_apps
         if a["status"] not in (Status.INSTALLATION_QUEUED, Status.INSTALLING)
     ]
-    tasks = [_control_app_time(app, pause_enabled) for app in installed_apps]
-    await asyncio.gather(*tasks)
+    results = await asyncio.gather(
+        *[_control_app_time(app, pause_enabled) for app in installed_apps],
+        return_exceptions=True,
+    )
+    for app, result in zip(installed_apps, results):
+        if isinstance(result, Exception):
+            log.error(f"control pass failed for {app.name}: {result!r}")
     if pressure_high:
         log.info(f"memory pressure high (PSI some avg10 = {psi}), demoting LRU app")
         await _demote_lru(installed_apps)
 
 
 async def _control_app_time(app: InstalledApp, pause_enabled: bool):
-    app_meta = get_app_metadata(app.name)
-
     # Low disk stops every app, always_on included — a paused or running app
-    # can otherwise fill the disk completely.
+    # can otherwise fill the disk completely. It needs no manifest.
     if disk.current_disk_usage.disk_space_low:
         await docker_stop_app(app.name)
         return
+
+    app_meta = get_app_metadata(app.name)
 
     if app_meta.lifecycle.always_on:
         if await size_is_compatible(
@@ -122,7 +128,10 @@ async def _demote_lru(apps: List[InstalledApp]):
     running = []
     paused = []
     for app in apps:
-        app_meta = get_app_metadata(app.name)
+        try:
+            app_meta = get_app_metadata(app.name)
+        except MetadataNotFound:
+            continue
         if app_meta.lifecycle.always_on:
             continue
         if time.time() - last_access_dict.get(app.name, 0.0) <= RECENT_ACCESS_GRACE:

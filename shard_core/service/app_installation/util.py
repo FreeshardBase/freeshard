@@ -90,7 +90,10 @@ async def render_all_docker_compose_templates():
             get_installed_apps_path() / app.name / "docker-compose.yml.template"
         )
         if template_file.exists():
-            await render_docker_compose_template(app)
+            try:
+                await render_docker_compose_template(app)
+            except Exception as e:
+                log.error(f"could not re-render docker-compose for {app.name}: {e!r}")
     log.info(f"re-rendered docker-compose files for {len(installed_apps)} apps")
 
 
