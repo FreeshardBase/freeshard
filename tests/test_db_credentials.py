@@ -158,3 +158,9 @@ def test_file_locations_under_core():
 
     assert password_file() == core / "db_password"
     assert pending_file() == core / "db_password.pending"
+
+
+def test_password_file_with_nul_byte_falls_through(postgres_db):
+    _write(password_file(), "abc\0def")
+
+    assert resolve_db_password() == postgres_db["password"]

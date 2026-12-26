@@ -56,7 +56,7 @@ def _can_log_in(password: str) -> bool:
     try:
         with psycopg.connect(db_conninfo(password), connect_timeout=10):
             return True
-    except psycopg.OperationalError as e:
+    except (psycopg.OperationalError, ValueError) as e:
         log.warning(f"database login failed: {str(e).strip()}")
         return False
 
