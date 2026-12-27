@@ -1,4 +1,5 @@
 import json
+import re
 from dataclasses import dataclass
 
 from shard_core.util.subprocess import subprocess
@@ -8,6 +9,7 @@ LINK_NETWORK_PREFIX = "freeshard-link-"
 
 CORE_PORTAL_ALIAS = "freeshard-core-portal"
 DB_ALIAS = "freeshard-postgres"
+_NETWORK_ID_RE = re.compile(r"[0-9a-f]{64}")
 RESERVED_NAMES = frozenset({CORE_PORTAL_ALIAS, DB_ALIAS})
 
 
@@ -94,6 +96,10 @@ def check_resolved_compose(app_name: str, config: dict) -> None:
 
     for key, network in (config.get("networks") or {}).items():
         name = (network or {}).get("name") or key
+        if _NETWORK_ID_RE.fullmatch(name):
+            raise ComposeRuleViolation(
+                f"network {key!r} is named by a network ID; networks must be named"
+            )
         if name.startswith(APP_NETWORK_PREFIX) and name != own_network:
             raise ComposeRuleViolation(
                 f"network {name!r} is another app's network; "

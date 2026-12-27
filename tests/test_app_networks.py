@@ -75,6 +75,11 @@ def test_network_without_explicit_name_is_judged_by_its_key():
         _check({"networks": {"freeshard-app-other": {}}, "services": {}})
 
 
+def test_network_named_by_id_is_refused():
+    with pytest.raises(ComposeRuleViolation, match="network ID"):
+        _check({"networks": {"byid": {"name": "ab12" * 16}}, "services": {}})
+
+
 def test_link_networks_and_plain_networks_are_allowed():
     _check(
         {
