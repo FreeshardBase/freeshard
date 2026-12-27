@@ -44,7 +44,7 @@ Then: API docs at http://localhost:8080/docs (README.md:170). State lands in `ru
 Dev-server limits — know these before "testing" anything:
 
 - **Apps cannot start.** They rely on being reached through Traefik; without the reverse proxy, app install works but app HTTP access does not (README.md:174-176).
-- **No auth.** Traefik forwardAuth is the only auth layer in this system; the FastAPI routes themselves carry none. On :8080, `/protected/*` and `/management/*` are open to anyone who can reach the port.
+- **Auth is on.** `/protected/*` needs a paired terminal's cookie and `/management/*` the controller's shared secret, on :8080 as behind Traefik. Pair a terminal through the pairing link in the welcome log first.
 - **It calls the production controller at startup.** `refresh_profile()` does a signed GET to `https://controller.freeshard.net/api/shards/self`; the 401/connection error is caught and logged (app_factory.py:89-92), so boot proceeds with profile = None.
 
 ### Second instance for controller development
@@ -84,13 +84,7 @@ docker compose logs shard_core | grep -A5 -B25 "pair?code"
 # → https://<6-char-id>.<DNS_ZONE>/#/pair?code=XXXXXX
 ```
 
-Missed the window? Get a fresh pairing code any time from inside the docker network (README.md:125):
-
-```bash
-docker run --rm -it --network portal curlimages/curl "http://shard_core/protected/terminals/pairing-code"
-```
-
-This works because auth is enforced only by Traefik forwardAuth — requests inside the `portal` network hit shard_core's port 80 directly and bypass all auth **by design**. Never publish shard_core's port to the host. (Route: GET `/protected/terminals/pairing-code`, web/protected/terminals.py:68; default validity 600 s.)
+Missed the window? While no terminal is paired, restarting shard_core (`docker compose restart shard_core`) prints a fresh link (app_factory.print_welcome_log, valid 600 s). Once a terminal is paired, a new code comes from that terminal (GET `/protected/terminals/pairing-code`), which needs its session cookie; `/protected` no longer answers an on-network `curl` without one. Never publish shard_core's port to the host.
 
 ### Self-hosting with real SSL (server deployment)
 
@@ -134,12 +128,7 @@ On a fresh `FREESHARD_DIR` + empty DB, the lifespan (app_factory.py:78-99) does,
 - **Flow**: shard asks the controller for an Azure SAS URL (`GET api/shard_backup/backup_sas_url`, service/portal_controller.py:39-42) → rclone **crypt** sync of `core/` and `user_data/` (config.toml `directories`) to `:crypt:{container}/{dir}` on Azure Blob, encrypted with the kv_store passphrase → `BackupReport` row in the `backups` table → a `_last_backup` marker blob is uploaded; its Last-Modified timestamp is the recency signal the controller monitors (backup.py).
 - rclone flags as of 2026-07-03: `--fast-list` yes; `--azureblob-no-check-container` was added for Azure-cost reasons (PR https://github.com/FreeshardBase/freeshard/pull/106) then **removed** because the fleet's rclone didn't support it and all v18 backups failed (https://github.com/FreeshardBase/freeshard/issues/117, fix PR https://github.com/FreeshardBase/freeshard/pull/119). Check `COMMAND_TEMPLATE` in shard_core/service/backup.py before assuming flags.
 - **Self-hosted shards cannot back up, by design**: no controller profile → no SAS URL → `BackupStartFailedError` (backup.py:57-60). Self-hosters must snapshot `$FREESHARD_DIR` themselves.
-- **Passphrase retrieval** (needed for any restore): GET `/protected/backup/passphrase` — externally `https://<shard-domain>/core/protected/backup/passphrase` from a paired terminal, or from inside the docker network:
-
-```bash
-docker run --rm -it --network portal curlimages/curl \
-  -H "X-Ptl-Client-Id: cli" "http://shard_core/protected/backup/passphrase"
-```
+- **Passphrase retrieval** (needed for any restore): GET `/protected/backup/passphrase` — `https://<shard-domain>/core/protected/backup/passphrase` from a paired terminal (it needs that terminal's session cookie, and the access is recorded against the terminal).
 
   (The header is required — 400 without; every access is recorded in kv_store, web/protected/backup.py:50-55.)
 

@@ -252,7 +252,7 @@ Caveat: uninstall swallows shutdown errors and proceeds to delete files + DB row
 - **Traefik swallows error detail.** For anything on the internal plaintext hop, tcpdump via `docker run --rm --net container:<name> nicolaka/netshoot tcpdump -i any -A -s0 'tcp port 80'`.
 - **"Up" is not "serving".** A container can be Up while its process is EMFILE-looping (§1) or its web entrypoint 200s before the backend is ready (split web/backend apps).
 - **Signals discipline.** Sync-emitted blinker signals must have sync receivers; `send_async` for async ones. An async receiver on a sync signal is a silently un-awaited coroutine.
-- **Auth on the docker network is absent by design.** All auth is Traefik forwardAuth; `docker exec`/on-network curl bypasses it. Never conclude "auth is broken" from an on-network probe, and never publish shard_core's port.
+- **`/internal` is open on the docker network by design.** `/protected` and `/management` check the caller in core whoever asks, so an on-network `curl` without a cookie or secret gets 401 there; the app-subdomain forwardAuth (`/internal/auth`) is the part an on-network probe bypasses. Never publish shard_core's port.
 - **ERROR status has no persisted reason.** `update_app_status(..., message=...)` only logs the message; after a UI reload an ERROR app shows no cause. Get the reason from shard_core logs at failure time.
 
 ## When NOT to use this skill
