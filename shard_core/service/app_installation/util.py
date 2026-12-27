@@ -19,6 +19,7 @@ from shard_core.service.app_installation.app_secrets import (
     load_secret_resolver,
     persist_new_secrets,
 )
+from shard_core.service import app_networks
 from shard_core.service.app_tools import get_installed_apps_path, get_app_metadata
 from shard_core.settings import settings
 from shard_core.service.traefik_dynamic_config import AppInfo, compile_config
@@ -128,17 +129,20 @@ async def render_docker_compose_template(app: InstalledApp):
     template = jinja2.Template((app_dir / "docker-compose.yml.template").read_text())
 
     secret_resolver = await load_secret_resolver(app.name)
+    network_names = app_networks.NetworkNames(app.name)
     rendered = template.render(
         fs=fs,
         portal=portal,
         owner_email=owner_email,
         oidc=oidc,
         secret=secret_resolver,
+        network=network_names,
     )
     # Persist before writing the file so a persistence failure aborts the render
     # instead of leaving a compose file with secrets that were never stored.
     await persist_new_secrets(app.name, secret_resolver)
     (app_dir / "docker-compose.yml").write_text(rendered)
+    app_networks.remember_record(app.name, network_names.record())
 
 
 async def write_traefik_dyn_config():
