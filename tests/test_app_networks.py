@@ -270,7 +270,7 @@ services:
     assert "freeshard-postgres" in message
 
 
-async def test_network_mode_none_is_not_refused(default_identity):
+async def test_network_mode_none_passes_the_compose_check(default_identity):
     template = """
 services:
   web:

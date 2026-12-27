@@ -6,8 +6,6 @@ from shard_core.util.subprocess import subprocess
 APP_NETWORK_PREFIX = "freeshard-app-"
 LINK_NETWORK_PREFIX = "freeshard-link-"
 
-# Names core resolves on a network it shares with apps. An app that answered to
-# one of them could receive shard_core's or postgres's traffic.
 CORE_PORTAL_ALIAS = "freeshard-core-portal"
 DB_ALIAS = "freeshard-postgres"
 RESERVED_NAMES = frozenset({CORE_PORTAL_ALIAS, DB_ALIAS})
@@ -40,7 +38,7 @@ class NetworkRecord:
 class NetworkNames:
     """Jinja `network` context variable of one render.
 
-    Every accessor returns a name and writes it into this render's record, so
+    Reading `app` or `link` records the name, it is not a plain read. Every accessor returns a name and writes it into this render's record, so
     the record lists exactly the networks the template referred to.
     """
 
@@ -75,7 +73,7 @@ def remember_record(app_name: str, record: NetworkRecord) -> None:
 
 
 def latest_record(app_name: str) -> NetworkRecord:
-    """The record of the app's most recent render; empty before any render."""
+    """The record of the app's most recent render in this process; empty until it has been rendered since the process started."""
     return _latest_records.get(app_name, NetworkRecord())
 
 
@@ -129,8 +127,7 @@ def check_resolved_compose(app_name: str, config: dict) -> None:
 def _network_mode_allowed(mode: str, services: dict) -> bool:
     if mode == "none":
         return True
-    target = mode.removeprefix("service:") if mode.startswith("service:") else None
-    return target in services
+    return mode.startswith("service:") and mode.removeprefix("service:") in services
 
 
 async def assert_compose_allowed(app_name: str, compose: tuple[str, ...]) -> None:
