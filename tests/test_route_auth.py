@@ -7,7 +7,7 @@ import pytest
 import responses
 from fastapi import WebSocketException
 from httpx import AsyncClient
-from starlette.requests import HTTPConnection
+from starlette.requests import HTTPConnection, Request
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -280,3 +280,27 @@ async def test_management_passthrough_forwards_the_resize_body(
     assert response.status_code == 204
     resize = next(c for c in requests_mock.calls if c.request.url.endswith("/resize"))
     assert json.loads(resize.request.body) == {"new_vm_size": "m"}
+
+
+async def test_unauthenticated_upload_is_refused_before_its_body_is_parsed(
+    app_client: AsyncClient, mocker
+):
+    parse_form = mocker.spy(Request, "form")
+
+    response = await app_client.post(
+        "protected/apps", files={"file": ("app.zip", b"x" * 1024)}
+    )
+
+    assert response.status_code == 401
+    parse_form.assert_not_called()
+
+
+async def test_unauthenticated_management_body_is_refused_before_it_is_parsed(
+    app_client: AsyncClient, requests_mock, mocker
+):
+    read_body = mocker.spy(Request, "body")
+
+    response = await app_client.post("management/notify", json={"type": "x"})
+
+    assert response.status_code == 401
+    read_body.assert_not_called()

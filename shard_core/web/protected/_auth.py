@@ -7,6 +7,7 @@ from shard_core.database import users as db_users
 from shard_core.database.connection import db_conn
 from shard_core.service import pairing
 from shard_core.util.signals import on_terminal_auth
+from shard_core.web.gate import TERMINAL_SCOPE_KEY
 
 
 async def authenticate_terminal(
@@ -17,8 +18,11 @@ async def authenticate_terminal(
     Runs as a dependency of the whole /protected router, websocket included, so
     no route under it is reachable without a paired terminal. A handler that
     needs the terminal declares this dependency too; FastAPI resolves it once
-    per request, so the cookie is verified once.
+    per request, so the cookie is verified once. When shard_core.web.gate.AuthGate
+    has already admitted the request, its result is reused.
     """
+    if TERMINAL_SCOPE_KEY in connection.scope:
+        return connection.scope[TERMINAL_SCOPE_KEY]
     try:
         terminal = await pairing.verify_terminal_jwt(authorization)
     except pairing.InvalidJwt:

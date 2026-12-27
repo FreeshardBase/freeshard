@@ -43,6 +43,7 @@ from .service.pairing import make_pairing_code
 from .settings import settings
 from .util.async_util import PeriodicTask, BackgroundTask, CronTask
 from .web import internal, public, protected, management
+from .web.gate import AuthGate
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +61,7 @@ def create_app():
         redoc_url="/redoc",
         lifespan=lifespan,
     )
+    app.add_middleware(AuthGate)
     app.include_router(internal.router)
     app.include_router(public.router)
     app.include_router(protected.router)
