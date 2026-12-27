@@ -9,6 +9,8 @@ import responses
 from fastapi import WebSocketException
 from httpx import AsyncClient
 from starlette.requests import HTTPConnection
+from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from shard_core import app_factory
 from shard_core.database import database
@@ -19,6 +21,7 @@ from shard_core.settings import settings
 from shard_core.web import management, protected
 from shard_core.web.management._auth import authenticate_controller
 from shard_core.web.protected._auth import authenticate_terminal
+from tests.conftest import CONTROLLER_AUTH
 from tests.util import pair_new_terminal
 
 pytestmark = pytest.mark.anonymous
@@ -152,6 +155,35 @@ def test_the_checks_hang_on_the_routers_themselves():
     assert authenticate_controller in [
         d.dependency for d in management.router.dependencies
     ]
+
+
+def test_websocket_route_without_a_session_is_refused_through_the_app():
+    client = TestClient(app_factory.create_app())
+
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with client.websocket_connect("/protected/ws/updates"):
+            pass
+
+    assert exc_info.value.code == 1008
+
+
+@pytest.mark.parametrize("cookie", ["", "garbage", "Bearer garbage"])
+async def test_protected_route_with_a_malformed_session_is_rejected(
+    app_client: AsyncClient, cookie
+):
+    app_client.cookies.set("authorization", cookie, domain=app_client.base_url.host)
+
+    assert (await app_client.get("protected/terminals")).status_code == 401
+
+
+async def test_management_route_with_the_secret_is_admitted(
+    app_client: AsyncClient, requests_mock
+):
+    response = await app_client.post(
+        "management/notify", json={"type": "x"}, headers=CONTROLLER_AUTH
+    )
+
+    assert response.status_code == 204
 
 
 async def test_websocket_without_a_session_is_closed_with_policy_violation(db):
