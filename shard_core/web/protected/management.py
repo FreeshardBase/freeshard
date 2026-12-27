@@ -12,8 +12,6 @@ router = APIRouter(
     prefix="/management",
 )
 
-# The method and path pairs the terminal UIs send to the controller through
-# this passthrough; everything else is not lent the shard's signature.
 _FORWARDED = {
     ("GET", "api/shards/self/prices"),
     ("POST", "api/shards/self/resize"),

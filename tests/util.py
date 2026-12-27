@@ -34,8 +34,7 @@ async def pair_new_terminal(
 
 
 async def get_pairing_code(_client: AsyncClient, deadline=None):
-    """Issue a pairing code the way the shard's log and the management API do:
-    through the service, because /protected needs a paired terminal already."""
+    """Issue a pairing code via the service."""
     return (await pairing.make_pairing_code(deadline)).model_dump()
 
 
@@ -101,8 +100,7 @@ async def install_app(async_client: AsyncClient, app_name: str):
 
 
 async def install_app_then_sign_out(client: AsyncClient, app_name: str):
-    """Install an app with the client's session, then drop the session so the
-    test goes on as a caller nobody has paired."""
+    """Install the app, then clear the client's session cookie."""
     await install_app(client, app_name)
     client.cookies.clear()
 

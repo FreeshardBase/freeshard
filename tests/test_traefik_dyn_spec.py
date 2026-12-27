@@ -92,8 +92,6 @@ async def test_template_is_written(api_client):
 
 
 async def test_core_routers_leave_the_checks_to_core(api_client):
-    """/protected and /management check their own callers, so their routers add
-    no forwardAuth; the dashboard has no check of its own and keeps one."""
     routers = _read_traefik_dyn()["http"]["routers"]
 
     assert routers["shard_core_private"]["middlewares"] == ["strip"]

@@ -87,8 +87,7 @@ async def paired_terminal_id(name: str) -> str:
 
 
 async def unpair(client: AsyncClient, id_: str):
-    """Unpair a device from a different one: the unpaired device's own session
-    is no longer valid for /protected."""
+    client.cookies.clear()
     await sign_in_test_session(client)
     r = await client.delete(f"protected/terminals/id/{id_}")
     assert r.status_code == 204, r.text
@@ -154,7 +153,7 @@ async def test_unpaired_device_is_rejected_hidden_and_uncounted(app_client: Asyn
     await unpair(app_client, tid)  # keeps the row: it owes a lockout
     admin_jwt = app_client.cookies["authorization"]
 
-    # 1. the device's terminal JWT is rejected, by the proxy's check and by core's
+    # 1. the device's terminal JWT is rejected
     app_client.cookies = {"authorization": phone_jwt}
     r = await app_client.get("internal/authenticate_terminal")
     assert r.status_code == 401
@@ -169,9 +168,9 @@ async def test_unpaired_device_is_rejected_hidden_and_uncounted(app_client: Asyn
     # 3. absent from the terminals_update broadcast (its data source)
     async with db_conn() as conn:
         assert all(t["id"] != tid for t in await db_terminals.list_paired(conn))
-        # 4. does not count for the first-pairing owner check: only the
-        # admin session that did the unpairing is left
-        assert await db_terminals.count_paired(conn) == 1
+        # 4. does not count for the first-pairing owner check
+        admin_sessions = 1
+        assert await db_terminals.count_paired(conn) == admin_sessions
 
 
 # --- unpair with and without lockouts ---------------------------------------

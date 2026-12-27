@@ -1,5 +1,4 @@
-"""/protected and /management check their callers in core, whatever the route
-and whoever sits in front of it."""
+"""/protected and /management reject callers without a valid credential."""
 
 import json
 import re
@@ -146,9 +145,7 @@ async def test_every_protected_http_route_rejects_a_caller_without_a_session(
     assert len(checked) > 30
 
 
-def test_the_checks_hang_on_the_routers_themselves():
-    """A router-level dependency also covers the websocket, which the OpenAPI
-    walk above does not list, and every route added later."""
+def test_protected_and_management_routers_carry_their_auth_dependency():
     assert authenticate_terminal in [
         d.dependency for d in protected.router.dependencies
     ]
@@ -281,5 +278,5 @@ async def test_management_passthrough_forwards_the_resize_body(
     )
 
     assert response.status_code == 204
-    resize = [c for c in requests_mock.calls if c.request.url.endswith("/resize")][0]
+    resize = next(c for c in requests_mock.calls if c.request.url.endswith("/resize"))
     assert json.loads(resize.request.body) == {"new_vm_size": "m"}

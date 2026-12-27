@@ -196,11 +196,7 @@ async def db():
 
 
 async def sign_in_test_session(client: AsyncClient) -> Terminal:
-    """Give the client a terminal session, as every /protected route requires one.
-
-    The terminal row is written directly, so the pairing flow's side effects
-    (first-terminal handling, terminal-list updates) stay untouched. A test that
-    starts without a terminal, or pairs its own, is marked `anonymous`.
+    """Insert a terminal for the owner and set its session cookie on the client.
     """
     async with db_conn() as conn:
         owner = await db_users.get_owner(conn)
@@ -308,7 +304,6 @@ mock_shard = ShardDb(
     volume_size_gb=30,
 )
 
-# the header the controller sends to /management
 CONTROLLER_AUTH = {"authorization": mock_shard.shared_secret}
 
 
