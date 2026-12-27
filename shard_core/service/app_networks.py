@@ -111,14 +111,18 @@ def check_resolved_compose(app_name: str, config: dict) -> None:
                 "only 'none' or 'service:<service of this app>' is allowed"
             )
 
-        claimed = {service_name, service.get("container_name")}
+        claimed = {
+            service_name,
+            service.get("container_name"),
+            service.get("hostname"),
+        }
         for attachment in (service.get("networks") or {}).values():
             claimed.update((attachment or {}).get("aliases") or [])
         reserved = {c for c in claimed if c and c.lower() in RESERVED_NAMES}
         if reserved:
             raise ComposeRuleViolation(
                 f"service {service_name!r} uses reserved name {sorted(reserved)[0]!r} "
-                "as a service name, container name or network alias"
+                "as a service name, container name, hostname or network alias"
             )
 
 

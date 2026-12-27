@@ -185,7 +185,7 @@ malicious template can escape and read any app's secrets. Closing that gap would
 `SandboxedEnvironment`; it is out of scope here.
 
 ### Compose check
-Before `docker_create_app_containers` or `_compose_up` run, `app_networks.assert_compose_allowed` checks the output of `docker compose config --format json` (so `extends`/`include` are resolved) and refuses an app, for every app, migrated or not, that joins another app's `freeshard-app-*` network, sets a `network_mode` other than `none` or `service:<same app>`, or uses a reserved name (`freeshard-core-portal`, `freeshard-postgres`) as service name, container name or network alias. At start the app goes to `ERROR` with the rule in `status_message`; at install the install fails the same way.
+Before `docker_create_app_containers` or `_compose_up` run, `app_networks.assert_compose_allowed` checks the output of `docker compose config --format json` (so `extends`/`include` are resolved) and refuses an app, for every app, migrated or not, that joins another app's `freeshard-app-*` network, sets a `network_mode` other than `none` or `service:<same app>`, or uses a reserved name (`freeshard-core-portal`, `freeshard-postgres`) as service name, container name, hostname or network alias. At start the app goes to `ERROR` with the rule in `status_message`; at install the install fails the same way.
 
 ### Async Fire-and-Forget
 Long operations use `asyncio.create_task()` with done callbacks. Blocking library calls are run in worker threads via `asyncio.to_thread` or `run_in_executor`: the outbound signed HTTP in `signed_call.py` and `peer.py`, Authlib's synchronous OIDC server (`web/public/oidc.py`), and the cgroup page-out in `memory_pressure.py`.

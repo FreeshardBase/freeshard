@@ -95,6 +95,7 @@ def test_refused_network_modes(mode):
     [
         {"container_name": "freeshard-core-portal"},
         {"container_name": "freeshard-postgres"},
+        {"hostname": "freeshard-core-portal"},
         {"networks": {"app": {"aliases": ["freeshard-postgres"]}}},
         {"networks": {"app": {"aliases": ["Freeshard-Core-Portal"]}}},
     ],
