@@ -12,7 +12,12 @@ from shard_core.service.app_networks import (
     NetworkNames,
     check_resolved_compose,
 )
-from shard_core.service.app_tools import get_installed_apps_path, start_app
+from shard_core.service.app_installation.worker import _uninstall_app
+from shard_core.service.app_tools import (
+    docker_create_app_containers,
+    get_installed_apps_path,
+    start_app,
+)
 from shard_core.util.subprocess import app_compose_command
 
 
@@ -65,6 +70,11 @@ def test_app_network_of_a_longer_named_app_is_foreign():
         _check({"networks": {"x": {"name": "freeshard-app-myapp2"}}, "services": {}})
 
 
+def test_network_without_explicit_name_is_judged_by_its_key():
+    with pytest.raises(ComposeRuleViolation, match="freeshard-app-other"):
+        _check({"networks": {"freeshard-app-other": {}}, "services": {}})
+
+
 def test_link_networks_and_plain_networks_are_allowed():
     _check(
         {
@@ -83,7 +93,7 @@ def test_allowed_network_modes(mode):
 
 
 @pytest.mark.parametrize(
-    "mode", ["host", "bridge", "container:core", "service:elsewhere"]
+    "mode", ["host", "bridge", "container:core", "service:elsewhere", "db", "web"]
 )
 def test_refused_network_modes(mode):
     with pytest.raises(ComposeRuleViolation, match="network_mode"):
@@ -272,3 +282,32 @@ services:
     await app_networks.assert_compose_allowed(
         "silent_app", app_compose_command(get_installed_apps_path() / "silent_app")
     )
+
+
+async def test_install_creates_no_containers_for_a_foreign_network(default_identity):
+    template = """
+networks:
+  stolen:
+    external: true
+    name: freeshard-app-victim
+services:
+  web:
+    image: nginx:alpine
+    networks: [stolen]
+"""
+    await _install("install_thief_app", template)
+
+    with pytest.raises(ComposeRuleViolation, match="freeshard-app-victim"):
+        await docker_create_app_containers("install_thief_app")
+
+
+async def test_uninstall_forgets_the_record(default_identity):
+    await _install(
+        "gone_app",
+        'networks:\n  a:\n    name: "{{ network.app }}"\nservices:\n  web:\n    image: nginx:alpine\n',
+    )
+    assert app_networks.latest_record("gone_app").migrated
+
+    await _uninstall_app("gone_app")
+
+    assert not app_networks.latest_record("gone_app").migrated
