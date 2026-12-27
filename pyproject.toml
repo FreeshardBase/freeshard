@@ -73,3 +73,6 @@ log_cli = true
 asyncio_mode = "auto"
 # https://github.com/pytest-dev/pytest-asyncio/issues/924
 asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "anonymous: start the test client without a terminal session cookie",
+]

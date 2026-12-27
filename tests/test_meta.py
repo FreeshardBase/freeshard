@@ -1,3 +1,4 @@
+import pytest
 from httpx import AsyncClient
 
 from shard_core.data_model.identity import OutputIdentity
@@ -16,6 +17,7 @@ async def test_get_whoareyou(app_client: AsyncClient):
     assert PublicKey(whoareyou.public_key_pem).to_hash_id() == whoareyou.id
 
 
+@pytest.mark.anonymous
 async def test_get_whoami(app_client: AsyncClient):
     whoami = (await app_client.get("public/meta/whoami")).json()
     assert whoami["type"] == "anonymous"

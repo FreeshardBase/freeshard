@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from . import (
     apps,
@@ -15,10 +15,12 @@ from . import (
     users,
     ws,
 )
+from ._auth import authenticate_terminal
 
 router = APIRouter(
     prefix="/protected",
     tags=["/protected"],
+    dependencies=[Depends(authenticate_terminal)],
 )
 
 router.include_router(apps.router)

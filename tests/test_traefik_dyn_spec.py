@@ -51,7 +51,6 @@ async def test_template_is_written(api_client):
             "strip",
             "auth-public",
             "auth-private",
-            "auth-management",
         }
         assert "authResponseHeadersRegex" in out_middlewares["auth"]["forwardAuth"]
 
@@ -90,6 +89,22 @@ async def test_template_is_written(api_client):
             out_routers_http["filebrowser_http_html"]["service"] == "filebrowser_http"
         )
         assert out_routers_http["web-terminal"]["service"] == "web-terminal"
+
+
+async def test_core_routers_leave_the_checks_to_core(api_client):
+    """/protected and /management check their own callers, so their routers add
+    no forwardAuth; the dashboard has no check of its own and keeps one."""
+    routers = _read_traefik_dyn()["http"]["routers"]
+
+    assert routers["shard_core_private"]["middlewares"] == ["strip"]
+    assert routers["shard_core_management"]["middlewares"] == ["strip"]
+    assert routers["traefik"]["middlewares"] == ["auth-private"]
+
+
+def test_traefik_dashboard_is_not_served_on_an_open_port():
+    for config in ("traefik.yml", "traefik_no_ssl.yml"):
+        static = yaml.safe_load((Path("data") / config).read_text())
+        assert static["api"]["insecure"] is False, config
 
 
 async def test_sundial_enabled_swaps_root_router(api_client):

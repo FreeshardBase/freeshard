@@ -17,6 +17,7 @@ from requests import PreparedRequest
 from requests_http_signature import HTTPSignatureAuth
 
 from shard_core.data_model.app_meta import InstalledApp, Status
+from shard_core.service import pairing
 from shard_core.util.subprocess import subprocess, SubprocessError
 
 WAITING_DOCKER_IMAGE = "nginx:alpine"
@@ -32,11 +33,10 @@ async def pair_new_terminal(
     return response
 
 
-async def get_pairing_code(api_client: AsyncClient, deadline=None):
-    params = {"deadline": deadline} if deadline else {}
-    response = await api_client.get("protected/terminals/pairing-code", params=params)
-    response.raise_for_status()
-    return response.json()
+async def get_pairing_code(_client: AsyncClient, deadline=None):
+    """Issue a pairing code the way the shard's log and the management API do:
+    through the service, because /protected needs a paired terminal already."""
+    return (await pairing.make_pairing_code(deadline)).model_dump()
 
 
 async def add_terminal(api_client, pairing_code, t_name):
@@ -98,6 +98,13 @@ async def install_app(async_client: AsyncClient, app_name: str):
     response = await async_client.post(f"protected/apps/{app_name}")
     assert response.status_code == status.HTTP_201_CREATED
     await wait_until_app_installed(async_client, app_name)
+
+
+async def install_app_then_sign_out(client: AsyncClient, app_name: str):
+    """Install an app with the client's session, then drop the session so the
+    test goes on as a caller nobody has paired."""
+    await install_app(client, app_name)
+    client.cookies.clear()
 
 
 def mock_app_store_path():

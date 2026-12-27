@@ -5,8 +5,12 @@ from starlette import status
 
 from shard_core.data_model.app_meta import Access, Path as AppMetaPath
 from shard_core.web.internal import auth as auth_module
-from tests.util import install_app, pair_new_terminal, wait_until_app_installed
-
+from tests.util import (
+    install_app,
+    install_app_then_sign_out,
+    pair_new_terminal,
+    wait_until_app_installed,
+)
 
 async def test_default(api_client: AsyncClient):
     app_name = "mock_app"
@@ -15,6 +19,7 @@ async def test_default(api_client: AsyncClient):
     assert response.status_code == status.HTTP_201_CREATED
 
     await wait_until_app_installed(api_client, app_name)
+    api_client.cookies.clear()
 
     assert (
         await api_client.get(
@@ -52,7 +57,7 @@ async def test_headers(api_client: AsyncClient):
     await install_app(api_client, "mock_app")
 
     default_identity = (await api_client.get("protected/identities/default")).json()
-    print(default_identity)
+    api_client.cookies.clear()
 
     response_public = await api_client.get(
         "internal/auth",
@@ -108,6 +113,7 @@ async def test_headers(api_client: AsyncClient):
 
 
 async def test_fail_unknown_app(api_client: AsyncClient):
+    api_client.cookies.clear()
     assert (
         await api_client.get(
             "internal/auth",
@@ -130,7 +136,7 @@ async def test_fail_unknown_app(api_client: AsyncClient):
     ],
 )
 async def test_encoded_path_separator_is_rejected(api_client: AsyncClient, uri):
-    await install_app(api_client, "mock_app")
+    await install_app_then_sign_out(api_client, "mock_app")
 
     response = await api_client.get(
         "internal/auth",
@@ -164,7 +170,7 @@ async def test_encoded_path_separator_is_rejected_even_when_authenticated(
     "uri", ["/pub/../private1", "/pub/%2e%2e/private1", "/pub#/../private1"]
 )
 async def test_plain_or_decoded_traversal_still_denied(api_client: AsyncClient, uri):
-    await install_app(api_client, "mock_app")
+    await install_app_then_sign_out(api_client, "mock_app")
 
     response = await api_client.get(
         "internal/auth",
@@ -180,7 +186,7 @@ async def test_plain_or_decoded_traversal_still_denied(api_client: AsyncClient, 
 async def test_leading_double_slash_does_not_smuggle_a_path_segment(
     api_client: AsyncClient, uri
 ):
-    await install_app(api_client, "mock_app")
+    await install_app_then_sign_out(api_client, "mock_app")
 
     response = await api_client.get(
         "internal/auth",
@@ -194,7 +200,7 @@ async def test_leading_double_slash_does_not_smuggle_a_path_segment(
 
 @pytest.mark.parametrize("uri", ["/pub", "/pub/", "/pub/some-file.js"])
 async def test_public_path_matching_unaffected(api_client: AsyncClient, uri):
-    await install_app(api_client, "mock_app")
+    await install_app_then_sign_out(api_client, "mock_app")
 
     response = await api_client.get(
         "internal/auth",

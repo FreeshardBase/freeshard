@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import Header, HTTPException, APIRouter, status
+from fastapi import Depends, HTTPException, APIRouter, status
 
 from shard_core.database import database
 from shard_core.database.connection import db_conn
@@ -13,6 +13,7 @@ from shard_core.data_model.backup import (
 )
 from shard_core.data_model.terminal import Terminal
 from shard_core.service import backup
+from shard_core.web.protected._auth import authenticate_terminal
 
 log = logging.getLogger(__name__)
 
@@ -48,10 +49,8 @@ async def get_backup_info():
 
 
 @router.get("/passphrase", response_model=BackupPassphraseResponse)
-async def get_backup_passphrase(x_ptl_client_id: str = Header(None)):
-    if not x_ptl_client_id:
-        raise HTTPException(status_code=400, detail="Missing X-Ptl-Client-Id header")
-    passphrase = await backup.get_backup_passphrase(x_ptl_client_id)
+async def get_backup_passphrase(terminal: Terminal = Depends(authenticate_terminal)):
+    passphrase = await backup.get_backup_passphrase(terminal.id)
     return BackupPassphraseResponse(passphrase=passphrase)
 
 

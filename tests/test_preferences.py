@@ -7,6 +7,7 @@ as it does against an older shard's 404), and a written value survives a reload
 by actually landing in Postgres.
 """
 
+import pytest
 from httpx import AsyncClient
 
 from shard_core.database import preferences as db_preferences
@@ -29,9 +30,10 @@ async def owners_language():
 # --- authentication --------------------------------------------------------------
 
 
+@pytest.mark.anonymous
 async def test_without_a_session_is_rejected(app_client: AsyncClient):
-    """No cookie means forwardAuth would never have let this through; the
-    endpoint resolves no user and refuses rather than inventing one."""
+    """No cookie: the endpoint resolves no user and refuses rather than
+    inventing one."""
     assert (await app_client.get(PREFERENCES)).status_code == 401
     assert (
         await app_client.put(PREFERENCES, json={"language": "de"})

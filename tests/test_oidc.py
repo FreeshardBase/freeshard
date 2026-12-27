@@ -259,6 +259,7 @@ async def test_id_token_omits_nonce_when_client_sent_none(app_client: AsyncClien
     assert all(v is not None for v in claims.values()), f"null claim in {claims}"
 
 
+@pytest.mark.anonymous
 async def test_auth_time_is_the_pairing_time_not_the_authorize_time(
     app_client: AsyncClient,
 ):
@@ -294,6 +295,7 @@ async def test_auth_time_is_the_pairing_time_not_the_authorize_time(
     assert code_auth_time == paired_at
 
 
+@pytest.mark.anonymous
 async def test_authorize_rejects_a_session_token_without_iat(app_client: AsyncClient):
     """A session token that cannot prove its authentication time must not yield
     a code (which would force Authlib to fabricate `auth_time` as `now`); it is
@@ -538,6 +540,7 @@ async def test_code_reuse_rejected(app_client: AsyncClient):
     assert r.status_code == 400, r.text
 
 
+@pytest.mark.anonymous
 async def test_anonymous_authorize_redirects_to_terminal_ui(app_client: AsyncClient):
     oidc_client = await make_client()
     params, r = await authorize(app_client, oidc_client, secrets.token_urlsafe(32))
