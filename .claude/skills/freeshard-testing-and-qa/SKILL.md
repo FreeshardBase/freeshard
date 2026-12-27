@@ -54,6 +54,8 @@ Both client fixtures start at `base_url="https://init"`, call `GET /public/meta/
 
 ### The importlib.reload trap
 
+Both clients start with a terminal session cookie (`sign_in_test_session` in conftest.py), because every `/protected` route requires one. A test that must start without a session, or pair its own terminal, carries `@pytest.mark.anonymous` (module level through `pytestmark`, or per test); the session terminal is then removed, so terminal counts start at zero. `get_pairing_code` in tests/util.py issues the code through the service for that reason.
+
 `api_client` and `app_client` both do `importlib.reload()` on `shard_core.service.websocket`, `shard_core.service.app_installation.worker`, and `shard_core.service.telemetry` because those modules hold global state (conftest.py:186-190, 218-220). **Any mock you create on those modules BEFORE the fixture runs is silently wiped by the reload.** The conftest comment at line 190 says it explicitly: "Mocks must be set up after modules are reloaded or else they will be overwritten." Practical rule: request the client fixture first, patch inside the test body (or in a fixture that depends on the client fixture), never in an earlier-ordered autouse fixture.
 
 ## Database semantics in tests
