@@ -286,8 +286,10 @@ def get_app_metadata(app_name: str) -> AppMeta:
     try:
         with open(app_path / "app_meta.json") as f:
             return AppMeta.model_validate(json.load(f))
-    except (FileNotFoundError, json.JSONDecodeError):
-        raise MetadataNotFound(app_name)
+    except (OSError, ValueError, KeyError) as e:
+        # ValueError covers undecodable files and pydantic's ValidationError;
+        # KeyError is an unknown format version from the migration loop.
+        raise MetadataNotFound(f"{app_name}: {e!r}") from e
 
 
 def freeshard_version_is_compatible(

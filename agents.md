@@ -164,6 +164,9 @@ are either not there yet or already being removed. For every other status
 app with a warning if it is missing — so a half-installed row can no longer raise
 `MetadataNotFound` out of the lifespan and boot-loop core.
 
+### Unreadable manifests
+`get_app_metadata` turns every failure to read, migrate or validate `app_meta.json` into `MetadataNotFound`. Each reader of all manifests catches it per app: the Traefik write, `enrich_installed_app_with_meta` (app list and apps announcement list the app with `meta: null`), the boot-time compose re-render, and the control tick (each pass is isolated; `_demote_lru` leaves the app out of its candidates).
+
 ### App compose template context
 `render_docker_compose_template` (`app_installation/util.py`) exposes four things to an
 app's `docker-compose.yml.template`: `fs.*` (host data paths), `portal` (the shard
