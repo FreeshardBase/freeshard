@@ -118,6 +118,7 @@ def _add_http_section(model: t.Model, portal: SafeIdentity):
             root=t.HttpMiddlewareItem9(
                 forwardAuth=t.ForwardAuthMiddleware(
                     address="http://shard_core/internal/auth",
+                    authResponseHeaders=["Cookie"],
                     authResponseHeadersRegex="^X-Ptl-.*",
                 )
             )
@@ -158,11 +159,20 @@ def _add_http_section(model: t.Model, portal: SafeIdentity):
     model.http = t.Http(routers=_routers, middlewares=_middlewares, services=_services)
 
 
+MQTT_TLS_OPTIONS = "mqtt-only"
+
+
 def _add_tcp_section(model: t.Model, portal: SafeIdentity):
     model.tcp = t.Tcp(
         routers={},
         services={},
     )
+    if not _disable_ssl():
+        # The MQTT router has no forwardAuth, and browsers send the shard's cookies
+        # to every port, so it must refuse browsers: they always offer h2 or
+        # http/1.1, which a server limited to "mqtt" rejects at the handshake.
+        # Clients that offer no application protocol still connect.
+        model.tls = t.Tls(options={MQTT_TLS_OPTIONS: t.Options(alpnProtocols=["mqtt"])})
 
 
 def _add_router(
@@ -248,6 +258,7 @@ def make_tcp_cert_resolver(portal: SafeIdentity):
     return t.Tls3(
         certResolver="letsencrypt",
         domains=[t.Domain1(main=portal.domain, sans=[f"*.{portal.domain}"])],
+        options=MQTT_TLS_OPTIONS,
     )
 
 

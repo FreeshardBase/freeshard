@@ -32,6 +32,8 @@ log = logging.getLogger(__name__)
 
 router = APIRouter()
 
+TERMINAL_COOKIE_NAME = "authorization"
+
 _identity_cache: Optional[SafeIdentity] = None
 _app_cache: dict[str, Optional[InstalledApp]] = {}
 
@@ -111,8 +113,32 @@ async def authenticate_and_authorize(
         f"granted auth for {x_forwarded_host}{x_forwarded_uri} with headers {response.headers.items()}"
     )
 
+    remaining_cookies = _without_terminal_cookie(
+        "; ".join(request.headers.getlist("cookie"))
+    )
+    if remaining_cookies:
+        response.headers["Cookie"] = remaining_cookies
+
     await on_request_to_app.send_async(app)
     await oidc_backchannel_barrier.enforce(app.name, app.status == Status.RUNNING)
+
+
+def _without_terminal_cookie(cookie_header: Optional[str]) -> str:
+    """Return the Cookie header minus every pair named exactly `authorization`.
+
+    The remaining pairs keep their bytes and order. An empty string means no
+    cookie is left: Traefik deletes the request's own Cookie header for every
+    name in `authResponseHeaders` and only then copies ours, so the result must
+    be returned whenever it is non-empty and omitted otherwise.
+    """
+    if not cookie_header:
+        return ""
+    kept = [
+        pair
+        for pair in cookie_header.split(";")
+        if pair.partition("=")[0].strip() != TERMINAL_COOKIE_NAME
+    ]
+    return ";".join(kept).strip(" \t") if any(p.strip(" \t") for p in kept) else ""
 
 
 async def _match_app(x_forwarded_host) -> InstalledApp:

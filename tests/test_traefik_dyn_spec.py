@@ -7,11 +7,22 @@ from pathlib import Path
 import pytest
 import yaml
 
-from shard_core.data_model.app_meta import InstallationReason, Status
+from shard_core.data_model.app_meta import (
+    AppMeta,
+    InstallationReason,
+    InstalledApp,
+    Status,
+)
+from shard_core.data_model.identity import SafeIdentity
 from shard_core.database import installed_apps as db_installed_apps
 from shard_core.database.connection import db_conn
 from shard_core.service.app_installation.util import write_traefik_dyn_config
 from shard_core.service.app_tools import get_installed_apps_path
+from shard_core.service.traefik_dynamic_config import (
+    MQTT_TLS_OPTIONS,
+    AppInfo,
+    compile_config,
+)
 from shard_core.settings import settings
 from tests.conftest import settings_override
 
@@ -54,6 +65,9 @@ async def test_template_is_written(api_client):
             "auth-management",
         }
         assert "authResponseHeadersRegex" in out_middlewares["auth"]["forwardAuth"]
+        assert out_middlewares["auth"]["forwardAuth"]["authResponseHeaders"] == [
+            "Cookie"
+        ]
 
         out_services_http: dict = output["http"]["services"]
         assert set(out_services_http.keys()) == {
@@ -251,3 +265,16 @@ async def test_router_choice_by_accept(api_client):
         assert _winning_router(routers, "filebrowser", accept)["middlewares"] == [
             "auth"
         ], accept
+
+
+async def test_mqtt_router_only_admits_mqtt_clients():
+    app_meta_file = Path(__file__).parent / "mock_app_store/mock_app/app_meta.json"
+    app_meta = AppMeta.model_validate(json.loads(app_meta_file.read_text()))
+    portal = SafeIdentity(domain="myshard.org", id="abcdef123456", public_key_pem="")
+    app_info = AppInfo(app_meta=app_meta, installed_app=InstalledApp(name="mock_app"))
+
+    output = compile_config([app_info], portal).model_dump(exclude_none=True)
+
+    router = output["tcp"]["routers"]["mock_app_mqtt"]
+    assert router["tls"]["options"] == MQTT_TLS_OPTIONS
+    assert output["tls"]["options"][MQTT_TLS_OPTIONS] == {"alpnProtocols": ["mqtt"]}
