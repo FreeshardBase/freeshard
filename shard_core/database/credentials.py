@@ -118,7 +118,7 @@ def _rotate_password(current_password: str) -> str:
     try:
         _write_secret_durably(pending_file(), new_password)
     except OSError as e:
-        log.warning(f"not rotating the database password: {e}")
+        log.error(f"not rotating the database password: {e}")
         return current_password
 
     _set_role_password(current_password, new_password)
