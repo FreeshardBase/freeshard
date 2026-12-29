@@ -53,6 +53,7 @@ class Options(BaseModel):
         None,
         description="Traefik supports mutual authentication, through the clientAuth section.",
     )
+    alpnProtocols: Optional[List[str]] = None
 
 
 class DefaultCertificate(BaseModel):
