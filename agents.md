@@ -26,6 +26,7 @@ shard_core/
     app_installation/   App install/uninstall/reinstall + background worker queue
     app_lifecycle.py    Two-tier idle control: RUNNING -> PAUSED -> STOPPED, PSI-driven LRU demotion, wake-on-request
     app_tools.py        Docker CLI wrappers (pause/unpause/stop/down); start_app is the idempotent revive primitive that decides unpause vs up from real container state, and the teardown helpers decide their unpause the same way
+    app_networks.py     `network` template variable + per-render record of the names asked for; the compose-config check (foreign app network, network_mode, reserved names)
     memory_pressure.py  PSI parsing (/host/pressure/memory), cgroup v2 memory.reclaim page-out
     pause_metrics.py    In-memory pause-tier telemetry accumulators (transitions, latencies, PSI snapshots)
     pairing.py          Terminal pairing (JWT creation, code generation)
@@ -168,9 +169,9 @@ app with a warning if it is missing — so a half-installed row can no longer ra
 `get_app_metadata` turns every failure to read, migrate or validate `app_meta.json` into `MetadataNotFound`. Each reader of all manifests catches it per app: the Traefik write, `enrich_installed_app_with_meta` (app list and apps announcement list the app with `meta: null`), the boot-time compose re-render, and the control tick (each pass is isolated; `_demote_lru` leaves the app out of its candidates).
 
 ### App compose template context
-`render_docker_compose_template` (`app_installation/util.py`) exposes four things to an
+`render_docker_compose_template` (`app_installation/util.py`) exposes five things to an
 app's `docker-compose.yml.template`: `fs.*` (host data paths), `portal` (the shard
-identity), `oidc` (client credentials, `None` unless the app declares an `oidc` block in
+identity), `network` (`network.app`, `network.link`, `network.link_to('<app>')`: the app's network names, each recorded per render in `app_networks`), `oidc` (client credentials, `None` unless the app declares an `oidc` block in
 its `app_meta.json` and the provider is enabled on the shard), and `secret('<name>')`.
 The secret helper returns an app-scoped secret,
 generating one (32 chars, `[A-Za-z0-9]`) on first reference and persisting it in the
@@ -185,6 +186,9 @@ rest. App-scoping is NOT a boundary against a hostile app author: the compose te
 rendered with a non-sandboxed jinja environment (as `portal`/`fs` already are), so a
 malicious template can escape and read any app's secrets. Closing that gap would need a
 `SandboxedEnvironment`; it is out of scope here.
+
+### Compose check
+Before `docker_create_app_containers` or `_compose_up` run, `app_networks.assert_compose_allowed` checks the output of `docker compose config --format json` (so `extends`/`include` are resolved) and refuses an app, for every app, migrated or not, that joins another app's `freeshard-app-*` network, sets a `network_mode` other than `none` or `service:<same app>`, or uses a reserved name (`freeshard-core-portal`, `freeshard-postgres`) as service name, container name, hostname or network alias. At start the app goes to `ERROR` with the rule in `status_message`; at install the install fails the same way.
 
 ### Async Fire-and-Forget
 Long operations use `asyncio.create_task()` with done callbacks. Blocking library calls are run in worker threads via `asyncio.to_thread` or `run_in_executor`: the outbound signed HTTP in `signed_call.py` and `peer.py`, Authlib's synchronous OIDC server (`web/public/oidc.py`), and the cgroup page-out in `memory_pressure.py`.

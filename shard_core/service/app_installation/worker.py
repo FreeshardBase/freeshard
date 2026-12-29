@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from shard_core.database.connection import db_conn
 from shard_core.database import installed_apps as db_installed_apps
 from shard_core.data_model.app_meta import Status
+from shard_core.service import app_networks
 from shard_core.service.app_tools import (
     app_op_lock,
     get_app_container_state,
@@ -143,6 +144,7 @@ async def _uninstall_app(app_name: str):
 
         log.debug(f"deleting app data for {app_name}")
         shutil.rmtree(Path(get_installed_apps_path() / app_name), ignore_errors=True)
+        app_networks.forget_record(app_name)
         log.debug(f"removing app {app_name} from database")
         async with db_conn() as conn:
             # cascades to the app's oidc client and its codes and tokens

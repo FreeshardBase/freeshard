@@ -13,7 +13,7 @@ from packaging.version import InvalidVersion
 import shard_core.data_model.profile
 from shard_core.database.connection import db_conn
 from shard_core.database import installed_apps as db_installed_apps
-from shard_core.service import memory_pressure, pause_metrics
+from shard_core.service import app_networks, memory_pressure, pause_metrics
 from shard_core.data_model.app_meta import (
     Status,
     AppMeta,
@@ -34,6 +34,7 @@ def _app_compose(name: str) -> tuple[str, ...]:
 
 async def docker_create_app_containers(name: str):
     log.debug(f"creating containers for app {name}")
+    await app_networks.assert_compose_allowed(name, _app_compose(name))
     await subprocess(*_app_compose(name), "up", "--no-start")
 
 
@@ -81,6 +82,7 @@ async def get_app_container_state(name: str) -> ContainerState:
 
 
 async def _compose_up(name: str):
+    await app_networks.assert_compose_allowed(name, _app_compose(name))
     try:
         await subprocess(*_app_compose(name), "up", "-d")
     except SubprocessError as e:
@@ -111,6 +113,15 @@ async def _mark_running(name: str):
     await signals.on_apps_update.send_async()
 
 
+async def _refuse_app(name: str, violation: app_networks.ComposeRuleViolation):
+    log.warning(f"refusing to start app {name=}: {violation}")
+    async with db_conn() as conn:
+        await db_installed_apps.update_status(
+            conn, name, Status.ERROR, f"compose rule violated: {violation}"
+        )
+    await signals.on_apps_update.send_async()
+
+
 @throttle(5)
 async def start_app(name: str) -> None:
     """Bring a revivable app up, deciding from the real container state.
@@ -132,40 +143,47 @@ async def start_app(name: str) -> None:
             log.debug(f"app {name=} has {db_status=}, skipping start")
             return
 
-        state = await get_app_container_state(name)
+        try:
+            await _revive(name, db_status)
+        except app_networks.ComposeRuleViolation as violation:
+            await _refuse_app(name, violation)
 
-        if state == "running":
-            if db_status != Status.RUNNING:
-                log.warning(
-                    f"app {name=} container is running but db says {db_status=}; reconciling"
-                )
-                await _mark_running(name)
-            return
 
-        if state == "paused":
-            if db_status != Status.PAUSED:
-                log.warning(
-                    f"app {name=} container is paused but db says {db_status=}; unpausing"
-                )
-            log.debug(f"unpausing app {name=}")
-            try:
-                await _do_unpause(name)
-            except SubprocessError:
-                # a partially-paused stack (some containers already exited) can't
-                # be revived by unpause — fall back to a plain start
-                log.warning(f"unpause failed for {name=}, starting instead")
-                await _compose_up(name)
-            await _mark_running(name)
-            return
+async def _revive(name: str, db_status: Status) -> None:
+    state = await get_app_container_state(name)
 
-        # exited / created / missing
-        if db_status in (Status.RUNNING, Status.PAUSED):
+    if state == "running":
+        if db_status != Status.RUNNING:
             log.warning(
-                f"app {name=} container is {state} but db says {db_status=}; starting it"
+                f"app {name=} container is running but db says {db_status=}; reconciling"
             )
-        log.debug(f"starting app {name=}")
-        await _compose_up(name)
+            await _mark_running(name)
+        return
+
+    if state == "paused":
+        if db_status != Status.PAUSED:
+            log.warning(
+                f"app {name=} container is paused but db says {db_status=}; unpausing"
+            )
+        log.debug(f"unpausing app {name=}")
+        try:
+            await _do_unpause(name)
+        except SubprocessError:
+            # a partially-paused stack (some containers already exited) can't
+            # be revived by unpause — fall back to a plain start
+            log.warning(f"unpause failed for {name=}, starting instead")
+            await _compose_up(name)
         await _mark_running(name)
+        return
+
+    # exited / created / missing
+    if db_status in (Status.RUNNING, Status.PAUSED):
+        log.warning(
+            f"app {name=} container is {state} but db says {db_status=}; starting it"
+        )
+    log.debug(f"starting app {name=}")
+    await _compose_up(name)
+    await _mark_running(name)
 
 
 async def docker_pause_app(name: str):
