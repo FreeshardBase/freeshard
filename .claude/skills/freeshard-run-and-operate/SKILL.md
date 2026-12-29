@@ -28,7 +28,7 @@ What it does (justfile:47-48): `fastapi dev --port 8080 shard_core/app.py` with 
 Prerequisites:
 
 1. Python env synced (`uv sync` — see freeshard-build-and-env).
-2. A reachable PostgreSQL. `[db]` defaults are host `postgres`, port 5432, db/user/password all `shard_core` (config.toml) — that hostname only resolves inside the compose network, so for bare dev supply your own and override the host:
+2. A reachable PostgreSQL. `[db]` defaults are host `freeshard-postgres`, port 5432, db/user/password all `shard_core` (config.toml) — that hostname only resolves inside the compose network, so for bare dev supply your own and override the host:
 
 ```bash
 docker run -d --name shard-dev-postgres \

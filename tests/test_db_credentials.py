@@ -1,4 +1,6 @@
 import logging
+import os
+import stat
 from pathlib import Path
 
 import psycopg
@@ -6,9 +8,10 @@ import psycopg.conninfo
 import psycopg.sql
 import pytest
 
-from shard_core.database import database
+from shard_core.database import credentials, database
 from shard_core.database.migration import migrate
 from shard_core.database.credentials import (
+    db_conninfo,
     password_file,
     pending_file,
     resolve_db_password,
@@ -19,6 +22,8 @@ from tests.conftest import settings_override
 ROLE = "shard_core_login_test"
 ROLE_PASSWORD = "pa ss'w@rd/with:odd#chars"
 WRONG_PASSWORD = "not-the-password"
+TOKEN_LENGTH_OF_32_BYTES = 43
+FSYNCS_OF_FILE_AND_DIRECTORY = 2
 
 
 @pytest.fixture
@@ -173,3 +178,173 @@ def test_password_file_with_nul_byte_falls_through(postgres_db):
     _write(password_file(), "abc\0def")
 
     assert resolve_db_password() == postgres_db["password"]
+
+
+@pytest.fixture
+def rotating_role(login_role):
+    """``login_role`` as a fresh shard sees it: the configured password works, rotation is on."""
+    with settings_override(
+        {"db": {"password": ROLE_PASSWORD, "rotate_password": True}}
+    ):
+        yield
+
+
+def _logs_in(password: str) -> bool:
+    try:
+        with psycopg.connect(db_conninfo(password)):
+            return True
+    except psycopg.OperationalError:
+        return False
+
+
+def _file_mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def test_configured_password_is_rotated(rotating_role):
+    password = resolve_db_password()
+
+    assert len(password) >= TOKEN_LENGTH_OF_32_BYTES
+    assert password_file().read_text() == password
+    assert _file_mode(password_file()) == 0o600
+    assert not pending_file().exists()
+    assert _logs_in(password)
+    assert not _logs_in(ROLE_PASSWORD)
+
+
+def test_rotated_password_is_kept_on_the_next_boot(rotating_role):
+    password = resolve_db_password()
+
+    assert resolve_db_password() == password
+
+
+def test_no_rotation_when_it_is_off(login_role):
+    with settings_override({"db": {"password": ROLE_PASSWORD}}):
+        assert resolve_db_password() == ROLE_PASSWORD
+
+    assert _logs_in(ROLE_PASSWORD)
+    assert not password_file().exists()
+    assert not pending_file().exists()
+
+
+def test_password_is_durable_in_the_pending_file_before_the_database_learns_it(
+    rotating_role, mocker
+):
+    fsync = mocker.spy(os, "fsync")
+    seen = {}
+
+    def set_password(current_password, new_password):
+        seen["pending"] = pending_file().read_text()
+        seen["mode"] = _file_mode(pending_file())
+        seen["fsyncs"] = fsync.call_count
+        seen["new"] = new_password
+        raise RuntimeError("crash")
+
+    mocker.patch.object(credentials, "_set_role_password", set_password)
+
+    with pytest.raises(RuntimeError):
+        resolve_db_password()
+
+    assert seen["pending"] == seen["new"]
+    assert seen["mode"] == 0o600
+    assert seen["fsyncs"] == FSYNCS_OF_FILE_AND_DIRECTORY
+
+
+def test_crash_before_the_database_change_rotates_again(rotating_role, mocker):
+    mocker.patch.object(
+        credentials, "_set_role_password", side_effect=RuntimeError("crash")
+    )
+    with pytest.raises(RuntimeError):
+        resolve_db_password()
+    abandoned = pending_file().read_text()
+    mocker.stopall()
+
+    password = resolve_db_password()
+
+    assert password != abandoned
+    assert password_file().read_text() == password
+    assert _logs_in(password)
+
+
+def test_crash_before_the_rename_recovers_through_the_pending_file(
+    rotating_role, mocker
+):
+    mocker.patch("os.replace", side_effect=RuntimeError("crash"))
+    with pytest.raises(RuntimeError):
+        resolve_db_password()
+    set_before_crash = pending_file().read_text()
+    mocker.stopall()
+
+    assert resolve_db_password() == set_before_crash
+    assert password_file().read_text() == set_before_crash
+    assert not pending_file().exists()
+
+
+def test_restored_password_file_next_to_a_fresh_database_is_replaced(rotating_role):
+    _write(password_file(), WRONG_PASSWORD)
+    _write(pending_file(), WRONG_PASSWORD)
+    pending_file().chmod(0o644)
+
+    password = resolve_db_password()
+
+    assert password != ROLE_PASSWORD
+    assert password_file().read_text() == password
+    assert _file_mode(password_file()) == 0o600
+    assert _logs_in(password)
+
+
+def test_rotation_that_does_not_take_effect_fails_the_boot(rotating_role, mocker):
+    mocker.patch.object(credentials, "_set_role_password")
+
+    with pytest.raises(psycopg.OperationalError, match="rotated password"):
+        resolve_db_password()
+
+    assert pending_file().exists()
+    assert not password_file().exists()
+
+
+def test_longer_stale_pending_file_is_overwritten_completely(rotating_role):
+    _write(pending_file(), "x" * 100)
+
+    password = resolve_db_password()
+
+    assert password_file().read_text() == password
+    assert _logs_in(password)
+
+
+def test_unwritable_pending_file_leaves_the_password_alone(rotating_role):
+    pending_file().mkdir(parents=True)
+
+    assert resolve_db_password() == ROLE_PASSWORD
+    assert _logs_in(ROLE_PASSWORD)
+
+
+def test_alter_user_statement_carries_no_clear_text_password(rotating_role, mocker):
+    statements = []
+    execute = psycopg.Connection.execute
+
+    def record(conn, query, *args, **kwargs):
+        statements.append(query.as_string(conn))
+        return execute(conn, query, *args, **kwargs)
+
+    mocker.patch.object(psycopg.Connection, "execute", record)
+
+    password = resolve_db_password()
+
+    [statement] = statements
+    assert statement.startswith(f'ALTER USER "{ROLE}" PASSWORD ')
+    assert "SCRAM-SHA-256$" in statement
+    assert password not in statement
+
+
+async def test_boot_with_rotation_logs_no_password(rotating_role, caplog):
+    with caplog.at_level(logging.DEBUG):
+        await database.init_database()
+        try:
+            await database.set_value("k", "v")
+        finally:
+            await database.shutdown_database()
+
+    password = password_file().read_text()
+    assert "database password rotated" in caplog.text
+    assert password not in caplog.text

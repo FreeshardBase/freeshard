@@ -106,11 +106,12 @@ class FreeshardControllerSettings(BaseModel):
 
 
 class DatabaseSettings(BaseModel):
-    host: str = "postgres"
+    host: str = "freeshard-postgres"
     port: int = 5432
     dbname: str = "shard_core"
     user: str = "shard_core"
     password: str = "shard_core"
+    rotate_password: bool = False
 
 
 class LogSettings(BaseModel):

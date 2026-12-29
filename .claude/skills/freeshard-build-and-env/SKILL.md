@@ -88,7 +88,7 @@ freeshard/                     repo root (package name: shard_core)
 ├── scripts/                   generate_traefik_dyn_config_model.py — raises on purpose, do NOT run (hand-patched output)
 ├── config.toml                base config, committed (contains live ACR pull credentials — do not "clean up")
 ├── local_config.toml          dev overlay: path_root="run/", dns.zone="localhost" (CWD-relative, dockerignored)
-├── docker-compose.yml         production stack: postgres + traefik + shard_core + web-terminal on network 'portal'
+├── docker-compose.yml         production stack: postgres + traefik + shard_core + web-terminal on network 'portal' (postgres only on the internal 'db' network, which shard_core also joins)
 ├── Dockerfile                 two-stage uv image build (see anatomy below)
 ├── justfile                   task recipes (see anatomy below)
 ├── uv.lock                    dependency source of truth (CI and image both build --frozen from it)

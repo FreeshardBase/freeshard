@@ -1,16 +1,15 @@
 path_root = "/"
 path_root_host = "/home/shard"
 
-# `password` here is a fixed default, not a secret. Postgres publishes no port to
-# the host; it is reachable only from the `portal` docker network, which every app
-# container on the shard also joins. Changing it per shard would buy nothing as
-# long as that is true, so it is left at the default and stated plainly instead.
+# password: initialises an empty postgres data directory; self-hosted shards set it with DB_PASSWORD.
+# rotate_password: at boot, replace it with a random password kept in core/db_password.
 [db]
-host = "postgres"
+host = "freeshard-postgres"
 port = 5432
 dbname = "shard_core"
 user = "shard_core"
 password = "shard_core"
+rotate_password = false
 
 [dns]
 zone = "freeshard.cloud"

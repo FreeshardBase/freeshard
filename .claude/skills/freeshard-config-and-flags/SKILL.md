@@ -90,9 +90,10 @@ Model definitions all in `shard_core/settings.py`.
 
 | Option | Type | Default | Prod | Consumer |
 |---|---|---|---|---|
-| `host` | str | `postgres` | `postgres` | `database/connection.py:19` (async pool conninfo), `database/migration.py:13` (yoyo) |
+| `host` | str | `freeshard-postgres` | `freeshard-postgres` | `database/connection.py:19` (async pool conninfo), `database/migration.py:13` (yoyo) |
 | `port` | int | `5432` | `5432` | same |
-| `dbname` / `user` / `password` | str | `shard_core` each | same | same — matches hardcoded `POSTGRES_*` env on the postgres compose service (`docker-compose.yml:14-17`) |
+| `dbname` / `user` / `password` | str | `shard_core` each | same | same — `dbname`/`user` match the `POSTGRES_*` env on the postgres compose service; compose passes `${DB_PASSWORD:-shard_core}` to both postgres and shard_core |
+| `rotate_password` | bool | `false` | hosted: `true`; self-hosted: `false` | `database/credentials.py` — at boot, replaces the configured password with a random one kept in `core/db_password` |
 
 Tests inject a different DB (`shard_core_test` on host port from pytest-docker) as an init
 kwarg (`tests/conftest.py:149`).

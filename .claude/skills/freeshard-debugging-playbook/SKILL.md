@@ -11,7 +11,7 @@ Symptom → discriminating experiment → fix, for every failure mode this proje
 
 | Term | Meaning |
 |---|---|
-| shard | A customer VM running the shard_core stack: `postgres:17`, `traefik`, `shard_core` (this repo's image), `web-terminal`, plus one Docker Compose project per installed app — all on one Docker network named `portal` (docker-compose.yml). |
+| shard | A customer VM running the shard_core stack: `postgres:17`, `traefik`, `shard_core` (this repo's image), `web-terminal`, plus one Docker Compose project per installed app — on a Docker network named `portal`, except `postgres`, which only `shard_core` reaches over the internal `db` network (docker-compose.yml). |
 | controller | freeshard-controller, the central cloud service at controller.freeshard.net. Provisions shards, issues backup SAS URLs, receives telemetry. |
 | forwardAuth | Traefik middleware: every request to an app subdomain is first sent to shard_core `GET /internal/auth`; a 200 lets the request through. Auth is enforced by Traefik, NOT inside FastAPI routes. |
 | hosted vs self-hosted | Same image and compose file. Hosted shards are known to the controller (profile, backups, management API work); self-hosted shards get profile=None and no backups. |
@@ -244,6 +244,14 @@ docker exec -it postgres psql -U shard_core -c \
 Caveat: uninstall swallows shutdown errors and proceeds to delete files + DB row — if containers existed and `compose down` failed, orphaned containers/networks remain; sweep with `docker ps -a` afterwards.
 
 ---
+
+## 11. Core cannot log in to postgres
+
+The boot fails with `could not log in to the database with the password file, the pending file or the configured password`: `postgres_data` holds a password that none of the three knows, for instance after `core/` was replaced under a kept data directory, or after `DB_PASSWORD` was changed on an initialised one. No data is lost. The postgres image trusts local connections, so set the role's password back to the configured one and restart shard_core:
+
+```bash
+docker exec -it postgres psql -U shard_core -c '\password shard_core'
+```
 
 ## Cross-cutting traps (read once, save hours)
 
