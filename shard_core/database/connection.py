@@ -3,10 +3,9 @@ from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
 from psycopg import AsyncConnection
-from psycopg.conninfo import make_conninfo
 from psycopg_pool import AsyncConnectionPool
 
-from shard_core.settings import settings
+from shard_core.database.credentials import db_conninfo
 
 log = logging.getLogger(__name__)
 
@@ -14,17 +13,10 @@ log = logging.getLogger(__name__)
 connection_pool: AsyncConnectionPool = None
 
 
-async def make_and_open_connection_pool():
+async def make_and_open_connection_pool(password: str):
     global connection_pool
-    db = settings().db
     connection_pool = AsyncConnectionPool(
-        conninfo=make_conninfo(
-            host=db.host,
-            port=db.port,
-            dbname=db.dbname,
-            user=db.user,
-            password=db.password,
-        ),
+        conninfo=db_conninfo(password),
         max_size=20,
         timeout=10,
         open=False,

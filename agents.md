@@ -77,6 +77,8 @@ async with db_conn() as conn:
 
 Tables: `identities`, `users`, `terminals`, `installed_apps`, `peers`, `backups`, `tours`, `app_usage_tracks`, `kv_store`, `oidc_clients`, `oidc_codes`, `oidc_tokens`, `oidc_backchannel_logout_outbox`, `app_secrets`.
 
+At boot, `database/credentials.py` (`resolve_db_password`, called first in `init_database`) picks the database password: `/core/db_password`, then `/core/db_password.pending`, then the configured `db.password`, first one that logs in. If the pending file works it is renamed to the password file. The result is handed to both yoyo (`migrate(password)`) and the pool. Core only reads these files here; nothing writes or rotates a password. `migrate` logs host, database and user on failure, never the URL.
+
 Postgres data is not part of the rclone backup set (which only syncs `core/`/`user_data/`). To keep it, `database/db_snapshot.py` dumps all application tables to `core/db_snapshot.json` before each backup, and `init_database()` restores it on a fresh shard (before the default identity is generated, so the restored identity survives). Pre-0.38 backups are restored from TinyDB by `tinydb_migration.py` instead.
 
 ### Authentication (4 levels)
