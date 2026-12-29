@@ -202,7 +202,7 @@ def _file_mode(path: Path) -> int:
 def test_configured_password_is_rotated(rotating_role):
     password = resolve_db_password()
 
-    assert len(password) >= 32
+    assert len(password) >= 43  # 32 random bytes, base64
     assert password_file().read_text() == password
     assert _file_mode(password_file()) == 0o600
     assert not pending_file().exists()
@@ -288,6 +288,25 @@ def test_restored_password_file_next_to_a_fresh_database_is_replaced(rotating_ro
     assert password != ROLE_PASSWORD
     assert password_file().read_text() == password
     assert _file_mode(password_file()) == 0o600
+    assert _logs_in(password)
+
+
+def test_rotation_that_does_not_take_effect_fails_the_boot(rotating_role, mocker):
+    mocker.patch.object(credentials, "_set_role_password")
+
+    with pytest.raises(psycopg.OperationalError, match="rotated password"):
+        resolve_db_password()
+
+    assert pending_file().exists()
+    assert not password_file().exists()
+
+
+def test_longer_stale_pending_file_is_overwritten_completely(rotating_role):
+    _write(pending_file(), "x" * 100)
+
+    password = resolve_db_password()
+
+    assert password_file().read_text() == password
     assert _logs_in(password)
 
 

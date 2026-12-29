@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from shard_core.settings import Settings
+from shard_core.settings import DatabaseSettings, Settings
 
 REPO_ROOT = Path(__file__).parent.parent
 
@@ -29,6 +29,12 @@ def test_core_addresses_postgres_by_its_db_network_alias(compose):
     aliases = compose["services"]["postgres"]["networks"]["db"]["aliases"]
 
     assert Settings().db.host in aliases
+    assert DatabaseSettings().host in aliases
+
+
+def test_postgres_publishes_no_port_and_core_stays_on_portal(compose):
+    assert "ports" not in compose["services"]["postgres"]
+    assert "portal" in _networks(compose, "shard_core")
 
 
 def test_both_services_get_the_same_database_password_variable(compose):
