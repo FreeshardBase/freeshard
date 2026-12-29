@@ -34,8 +34,12 @@ from shard_core.data_model.backend.shard_model import (
 from shard_core import app_factory
 from shard_core.data_model.identity import OutputIdentity, Identity
 from shard_core.data_model.profile import Profile
+from shard_core.data_model.terminal import Terminal
 from shard_core.database import database
-from shard_core.service import websocket, app_installation, telemetry
+from shard_core.database import terminals as db_terminals
+from shard_core.database import users as db_users
+from shard_core.database.connection import db_conn
+from shard_core.service import websocket, app_installation, telemetry, pairing
 from shard_core.service.app_tools import get_installed_apps_path
 from shard_core.settings import Settings, set_settings, reset_settings
 from shard_core.web.internal.call_peer import _get_app_for_ip_address
@@ -191,9 +195,27 @@ async def db():
         await database.shutdown_database()
 
 
+async def sign_in_test_session(client: AsyncClient) -> Terminal:
+    """Insert a terminal for the owner and set its session cookie on the client.
+    """
+    async with db_conn() as conn:
+        owner = await db_users.get_owner(conn)
+        terminal = Terminal.create("test-session", user_id=owner.id)
+        await db_terminals.insert(conn, terminal.model_dump())
+    token = await pairing.create_terminal_jwt(terminal.id)
+    client.cookies.set("authorization", token, domain=client.base_url.host)
+    return terminal
+
+
+async def sign_out_test_session(client: AsyncClient, terminal: Terminal):
+    async with db_conn() as conn:
+        await db_terminals.remove(conn, terminal.id)
+    client.cookies.clear()
+
+
 @pytest_asyncio.fixture
 async def api_client(
-    requests_mock, mocker, mock_app_store_zips
+    request, requests_mock, mocker, mock_app_store_zips
 ) -> AsyncGenerator[AsyncClient]:
     # Modules that define some global state need to be reloaded
     importlib.reload(websocket)
@@ -218,12 +240,15 @@ async def api_client(
         ):
             whoareyou = (await client.get("/public/meta/whoareyou")).json()
             client.base_url = f'https://{whoareyou["domain"]}'
+            session = await sign_in_test_session(client)
             await wait_until_all_apps_installed(client)
+            if request.node.get_closest_marker("anonymous"):
+                await sign_out_test_session(client, session)
             yield client
 
 
 @pytest_asyncio.fixture
-async def app_client(mocker) -> AsyncGenerator[AsyncClient]:
+async def app_client(request, mocker) -> AsyncGenerator[AsyncClient]:
     """Lightweight fixture that creates the FastAPI app WITHOUT running the lifespan.
 
     Database is initialized directly (no Docker network needed).
@@ -247,6 +272,8 @@ async def app_client(mocker) -> AsyncGenerator[AsyncClient]:
         ) as client:
             whoareyou = (await client.get("/public/meta/whoareyou")).json()
             client.base_url = f'https://{whoareyou["domain"]}'
+            if not request.node.get_closest_marker("anonymous"):
+                await sign_in_test_session(client)
             yield client
     finally:
         await database.shutdown_database()
@@ -276,6 +303,8 @@ mock_shard = ShardDb(
     cloud=Cloud.OVHCLOUD,
     volume_size_gb=30,
 )
+
+CONTROLLER_AUTH = {"authorization": mock_shard.shared_secret}
 
 
 def _shard_self_response_body(

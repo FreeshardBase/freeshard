@@ -1,6 +1,7 @@
 from httpx import AsyncClient
 
 from shard_core.service.pairing import PairingCode
+from tests.conftest import CONTROLLER_AUTH
 from tests.util import wait_until_app_installed, add_terminal
 
 
@@ -9,7 +10,7 @@ async def test_install_app(api_client: AsyncClient, requests_mock):
     assert not any(a["name"] == "mock_app" for a in installed_apps)
 
     response = await api_client.post(
-        "management/apps/mock_app", headers={"authorization": "constantSharedSecret"}
+        "management/apps/mock_app", headers=CONTROLLER_AUTH
     )
     response.raise_for_status()
 
@@ -21,7 +22,7 @@ async def test_install_app(api_client: AsyncClient, requests_mock):
 
 async def test_make_pairing_code(app_client: AsyncClient, requests_mock):
     pairing_code_response = await app_client.get(
-        "management/pairing_code", headers={"authorization": "constantSharedSecret"}
+        "management/pairing_code", headers=CONTROLLER_AUTH
     )
     pairing_code_response.raise_for_status()
     pairing_code = PairingCode.model_validate(pairing_code_response.json())

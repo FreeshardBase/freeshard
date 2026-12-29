@@ -12,6 +12,13 @@ router = APIRouter(
     prefix="/management",
 )
 
+_FORWARDED = {
+    ("GET", "api/shards/self/prices"),
+    ("POST", "api/shards/self/resize"),
+    ("POST", "api/shards/self/resize/cancel"),
+    ("POST", "api/shards/self/subscribe"),
+}
+
 
 @router.get("/profile", response_model=profile.Profile)
 async def get_profile(refresh: bool = False):
@@ -30,6 +37,8 @@ async def get_profile(refresh: bool = False):
 
 @router.api_route("/{rest:path}", methods=ALL_HTTP_METHODS)
 async def call_management(rest: str, request: Request):
+    if (request.method, rest) not in _FORWARDED:
+        return Response(status_code=404)
     body = await request.body()
     response = await mngt_service.call_freeshard_controller(
         rest, request.method, body=body

@@ -1,6 +1,6 @@
 ---
 name: freeshard-architecture-contract
-description: Load-bearing design decisions, invariants, and honest weak points of shard_core. Use BEFORE changing anything that touches auth, routing, startup/shutdown order, app status handling, signals, caching, or paths. TRIGGER on "why is there no auth on this route", "add an endpoint", "add a status", "app not starting", edits to app_factory.py, web/internal/auth.py, traefik_dynamic_config.py, app_tools.py, app_lifecycle.py, signals.py, or any question about path_root vs path_root_host, JWT, forwardAuth, or what survives a restart. SKIP for step-by-step how-to-run instructions (use freeshard-run-and-operate), config option catalogs (use freeshard-config-and-flags), protocol theory (use freeshard-domain-reference), or debugging a live symptom (use freeshard-debugging-playbook).
+description: Load-bearing design decisions, invariants, and honest weak points of shard_core. Use BEFORE changing anything that touches auth, routing, startup/shutdown order, app status handling, signals, caching, or paths. TRIGGER on "is this route checked", "add an endpoint", "add a status", "app not starting", edits to app_factory.py, web/internal/auth.py, traefik_dynamic_config.py, app_tools.py, app_lifecycle.py, signals.py, or any question about path_root vs path_root_host, JWT, forwardAuth, or what survives a restart. SKIP for step-by-step how-to-run instructions (use freeshard-run-and-operate), config option catalogs (use freeshard-config-and-flags), protocol theory (use freeshard-domain-reference), or debugging a live symptom (use freeshard-debugging-playbook).
 ---
 
 # Freeshard Architecture Contract
@@ -11,13 +11,16 @@ behind a Traefik reverse proxy, drives sibling Docker containers ("apps") throug
 mounted docker socket, and stores state in PostgreSQL. Everything below is verified
 against the repo as of 2026-07-03 (branch state: v0.39.2 era).
 
-## 1. The auth model: FastAPI has ZERO auth — Traefik is the gate
+## 1. The auth model: /protected and /management check their callers in core
 
-**No route handler in `shard_core/web/` carries any auth dependency.** There is no
-`Depends(get_current_user)` anywhere. Enforcement is 100% (a) Traefik forwardAuth
-middlewares and (b) Docker network topology. This is the single most important fact
-about this codebase: an endpoint's security is defined by the Traefik router that fronts
-it, not by its code.
+`/protected` and `/management` each carry a router-level FastAPI dependency
+(`web/protected/_auth.py::authenticate_terminal`, `web/management/_auth.py::authenticate_controller`),
+so every route under them, the `/protected/ws/updates` websocket included, checks its caller
+whoever sent the request and however it arrived. A new route under either router is checked
+without anyone remembering to do it. `/public` and `/internal` have no such dependency:
+`/public` handlers check their own credentials (pairing code, OIDC cookie, client secret),
+`/internal` is open to anything on the `portal` network. The app subdomains and
+`traefik.<domain>` are still decided by Traefik forwardAuth.
 
 `create_app()` mounts exactly four routers (shard_core/app_factory.py:59-62), with
 prefixes from each package's `__init__.py`: `/internal`, `/public`, `/protected`,
@@ -31,9 +34,10 @@ have the `/core/` prefix stripped by the `strip` middleware
 | External route | FastAPI prefix | Traefik middlewares | Enforcement |
 |---|---|---|---|
 | `/core/public/...` | `/public` | `strip`, `auth-public` | NONE. `auth-public` only injects request headers `X-Ptl-Client-Type: public` (+ empty Id/Name) (traefik_dynamic_config.py:106-116) |
-| `/core/protected/...` | `/protected` | `strip`, `auth-private` | forwardAuth → `http://shard_core/internal/authenticate_terminal`: verifies the `authorization` cookie JWT, sets `X-Ptl-Client-{Type,Id,Name}` response headers which Traefik copies onto the request (traefik_dynamic_config.py:87-98; web/internal/auth.py:47-60) |
-| `/core/management/...` | `/management` | `strip`, `auth-management` | forwardAuth → `http://shard_core/internal/authenticate_management`: `authorization` header must equal the controller shared secret in kv_store key `freeshard_controller_shared_key` (min length 8; on miss/mismatch it re-fetches once from the controller via signed `GET api/shards/self`) (web/internal/auth.py:63-71; service/freeshard_controller.py:28-44) |
+| `/core/protected/...` | `/protected` | `strip` | Core: `authenticate_terminal` verifies the `authorization` cookie JWT with `pairing.verify_terminal_jwt`, answers 401 (1008 on the websocket) and fires `on_terminal_auth`. Handlers that need the terminal or user depend on it; none reads `X-Ptl-Client-*` |
+| `/core/management/...` | `/management` | `strip` | Core: `authenticate_controller` requires the `authorization` header to equal the controller shared secret in kv_store key `freeshard_controller_shared_key` (min length 8; on miss/mismatch it re-fetches once from the controller via signed `GET api/shards/self`), else 401 (service/freeshard_controller.py `validate_shared_secret`) |
 | `https://<app>.<domain>/...` (app subdomains) | n/a (proxied to app container) | `app-error`, `auth` | forwardAuth → `http://shard_core/internal/auth` with `authResponseHeadersRegex: ^X-Ptl-.*` (traefik_dynamic_config.py:117-124) — see AuthState below |
+| `traefik.<domain>` | (Traefik's own dashboard) | `auth-private` | forwardAuth → `http://shard_core/internal/authenticate_terminal` |
 | (not routed) | `/internal` | — | **Unauthenticated by design.** Never routed by Traefik; reachable only inside the `portal` docker network |
 
 ### App-subdomain auth (`GET /internal/auth`, web/internal/auth.py:74-179)
@@ -50,22 +54,21 @@ Known sharp edge: `_match_path` returns `None` when no path prefix matches, and 
 caller immediately does `path_object.access` → `AttributeError` → 500 from the
 forwardAuth endpoint (auth.py:82-83, 141-147).
 
-### KNOWN WEAKNESS — state it plainly, design around it
+### KNOWN WEAKNESS: `/internal` is open to every app
 
 Every installed app container joins the same external docker network `portal` as
 shard_core (see tests/mock_app_store/mock_app/docker-compose.yml.template:1-3,16-17).
-shard_core serves plain HTTP on container port 80 with no in-app auth, so **any app
-container can `curl http://shard_core/protected/...` or `/management/...` or
-`/internal/...` directly, bypassing all auth**. Consequences you must respect:
+shard_core serves plain HTTP on container port 80, so **any app container can
+`curl http://shard_core/internal/...` directly**. Its `/protected` and `/management`
+calls meet the same checks as anyone's. Consequences you must respect:
 
-- **Never publish shard_core's port** in docker-compose.yml (it currently has no `ports:` — keep it that way; only Traefik publishes 80/443/8883).
-- **Treat every new endpoint — any router — as app-reachable.** Do not put secrets or destructive operations behind "protected" and assume only the owner can call them; a malicious app can.
-- Header-trusting endpoints inherit this: e.g. `GET /protected/backup/passphrase` trusts the `X-Ptl-Client-Id` request header (web/protected/backup.py), which is only trustworthy when injected by Traefik.
-- The Traefik dashboard runs with `api.insecure: true` (data/traefik.yml) and is likewise reachable unauthenticated from inside the network; its external route `traefik.<domain>` is gated by `auth-private` (traefik_dynamic_config.py:72-78).
+- **Never publish shard_core's port** in docker-compose.yml (it currently has no `ports:`, keep it that way; only Traefik publishes 80/443/8883).
+- **Treat every new `/internal` endpoint as app-reachable.** Do not put secrets or destructive operations behind it and assume only Traefik can call it.
+- **Do not trust `X-Ptl-Client-*` on a request to core.** Traefik injects them only for the app-subdomain `auth` chain; nothing under `/protected` reads them.
+- The Traefik dashboard is served only through the `traefik.<domain>` router behind `auth-private`: both static configs set `api.insecure: false`, so no port on `portal` exposes the routing table.
 
-This is a known accepted-for-now risk, not an invitation. Nothing in the repo mitigates
-it as of 2026-07-03; if your change widens the blast radius (new secret-returning
-endpoint, new mutating internal route), flag it in the PR.
+`/internal/call_peer`, `/internal/call_backend` and `/internal/owner` still answer any
+caller on `portal`; narrowing them belongs to the app-isolation work (#126).
 
 ## 2. Identity and session crypto
 
@@ -281,7 +284,7 @@ Drift-prone facts — re-verify before relying on them:
 
 | Fact | Re-verification command (from repo root) |
 |---|---|
-| Routes still carry no FastAPI auth dependency | `grep -rn "Depends" shard_core/web/ \| grep -vi "router"` (expect no auth deps) |
+| `/protected` and `/management` routers carry their check | `grep -n "dependencies" shard_core/web/protected/__init__.py shard_core/web/management/__init__.py` |
 | Four routers / prefixes unchanged | `grep -n "include_router" shard_core/app_factory.py; grep -n "prefix" shard_core/web/*/__init__.py` |
 | forwardAuth targets unchanged | `grep -n "address=" shard_core/service/traefik_dynamic_config.py` |
 | shard_core still publishes no ports; stop_grace_period | `grep -n -A3 "shard_core:" docker-compose.yml \| grep -n "ports\|stop_grace"` |

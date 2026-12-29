@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, Cookie, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 
 from shard_core.data_model.user import InputUser, OutputUser, Role, User
@@ -36,13 +36,12 @@ def _owner_or_403(user: User):
 # NOTE: /me is a literal path. Any future /{id} route must be declared after it,
 # or it swallows /me.
 @router.get("/me", response_model=OutputUser)
-async def get_me(authorization: str = Cookie(None)):
-    return OutputUser.from_user(await session_user(authorization))
+async def get_me(user: User = Depends(session_user)):
+    return OutputUser.from_user(user)
 
 
 @router.patch("/me", response_model=OutputUser)
-async def patch_me(update: InputUser, authorization: str = Cookie(None)):
-    user = await session_user(authorization)
+async def patch_me(update: InputUser, user: User = Depends(session_user)):
     # an omitted field is untouched, an explicit null clears it — which the
     # Optional annotation alone cannot tell apart
     fields = update.model_dump(exclude_unset=True)
@@ -81,8 +80,7 @@ async def _apply_email(user: User, address: str | None) -> User:
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
 )
-async def resend_confirmation(authorization: str = Cookie(None)):
-    user = await session_user(authorization)
+async def resend_confirmation(user: User = Depends(session_user)):
     _owner_or_403(user)
     try:
         await owner_email.resend_verification(user)
@@ -109,7 +107,6 @@ async def resend_confirmation(authorization: str = Cookie(None)):
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
 )
-async def delete_pending_email(authorization: str = Cookie(None)):
-    user = await session_user(authorization)
+async def delete_pending_email(user: User = Depends(session_user)):
     _owner_or_403(user)
     await owner_email.discard_pending(user)

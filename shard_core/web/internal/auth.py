@@ -16,10 +16,6 @@ from shard_core.data_model.auth import AuthState
 from shard_core.data_model.identity import Identity, SafeIdentity
 from shard_core.service import pairing, peer as peer_service, oidc_backchannel_barrier
 from shard_core.service.app_tools import get_app_metadata
-from shard_core.service.freeshard_controller import (
-    validate_shared_secret,
-    SharedSecretInvalid,
-)
 from shard_core.util.signals import (
     on_terminal_auth,
     on_request_to_app,
@@ -63,17 +59,6 @@ async def authenticate_terminal(response: Response, authorization: str = Cookie(
         response.headers["X-Ptl-Client-Id"] = terminal.id
         response.headers["X-Ptl-Client-Name"] = terminal.name
         await on_terminal_auth.send_async(terminal)
-
-
-@router.get("/authenticate_management", status_code=status.HTTP_200_OK)
-async def authenticate_management(authorization: str = Header(None)):
-    if not authorization:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED)
-
-    try:
-        await validate_shared_secret(authorization)
-    except SharedSecretInvalid:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED)
 
 
 @router.get("/auth", status_code=status.HTTP_200_OK)

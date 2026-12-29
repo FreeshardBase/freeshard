@@ -31,6 +31,7 @@ from shard_core.service import (
     oidc_provider,
 )
 from shard_core.util import signals
+from tests.conftest import sign_in_test_session
 from tests.util import pair_new_terminal
 
 AUTHORIZE = "public/oidc/authorize"
@@ -38,6 +39,8 @@ TOKEN = "public/oidc/token"
 JWKS = "public/oidc/jwks"
 REDIRECT_URI = "http://app.testserver/oauth/callback"
 LOGOUT_URI = "https://bc_app.example/backchannel-logout"
+
+pytestmark = pytest.mark.anonymous
 
 
 @pytest.fixture(autouse=True)
@@ -84,6 +87,8 @@ async def paired_terminal_id(name: str) -> str:
 
 
 async def unpair(client: AsyncClient, id_: str):
+    client.cookies.clear()
+    await sign_in_test_session(client)
     r = await client.delete(f"protected/terminals/id/{id_}")
     assert r.status_code == 204, r.text
 
@@ -146,11 +151,14 @@ async def test_unpaired_device_is_rejected_hidden_and_uncounted(app_client: Asyn
     await run_code_flow(app_client, oidc_client)
 
     await unpair(app_client, tid)  # keeps the row: it owes a lockout
+    admin_jwt = app_client.cookies["authorization"]
 
     # 1. the device's terminal JWT is rejected
     app_client.cookies = {"authorization": phone_jwt}
     r = await app_client.get("internal/authenticate_terminal")
     assert r.status_code == 401
+    assert (await app_client.get("protected/terminals")).status_code == 401
+    app_client.cookies = {"authorization": admin_jwt}
 
     # 2. absent from GET /protected/terminals and present in /unpaired
     listed = (await app_client.get("protected/terminals")).json()
@@ -161,7 +169,8 @@ async def test_unpaired_device_is_rejected_hidden_and_uncounted(app_client: Asyn
     async with db_conn() as conn:
         assert all(t["id"] != tid for t in await db_terminals.list_paired(conn))
         # 4. does not count for the first-pairing owner check
-        assert await db_terminals.count_paired(conn) == 0
+        admin_sessions = 1
+        assert await db_terminals.count_paired(conn) == admin_sessions
 
 
 # --- unpair with and without lockouts ---------------------------------------

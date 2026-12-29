@@ -52,14 +52,14 @@ def _add_http_section(model: t.Model, portal: SafeIdentity):
             rule="PathPrefix(`/core/protected`)",
             entryPoints=[http_entrypoint],
             service="shard_core",
-            middlewares=["strip", "auth-private"],
+            middlewares=["strip"],
             tls=make_http_cert_resolver(portal),
         ),
         "shard_core_management": t.HttpRouter(
             rule="PathPrefix(`/core/management`)",
             entryPoints=[http_entrypoint],
             service="shard_core",
-            middlewares=["strip", "auth-management"],
+            middlewares=["strip"],
             tls=make_http_cert_resolver(portal),
         ),
         "web-terminal": t.HttpRouter(
@@ -93,13 +93,6 @@ def _add_http_section(model: t.Model, portal: SafeIdentity):
                         "X-Ptl-Client-Id",
                         "X-Ptl-Client-Name",
                     ],
-                )
-            )
-        ),
-        "auth-management": t.HttpMiddleware(
-            root=t.HttpMiddlewareItem9(
-                forwardAuth=t.ForwardAuthMiddleware(
-                    address="http://shard_core/internal/authenticate_management"
                 )
             )
         ),

@@ -118,6 +118,7 @@ async def test_me_returns_the_owner(requests_mock, app_client: AsyncClient):
     assert body["email"] is None
 
 
+@pytest.mark.anonymous
 async def test_me_without_a_session_is_rejected(app_client: AsyncClient):
     assert (await app_client.get(ME)).status_code == 401
     assert (await app_client.patch(ME, json={})).status_code == 401
@@ -136,6 +137,7 @@ async def test_me_hides_the_confirmation_token(requests_mock, app_client: AsyncC
     assert "email_token_expires" not in body
 
 
+@pytest.mark.anonymous
 async def test_me_exposes_whether_the_pending_candidate_was_ever_sent(
     requests_mock, app_client: AsyncClient
 ):
@@ -161,6 +163,7 @@ async def test_me_exposes_whether_the_pending_candidate_was_ever_sent(
     assert (await app_client.get(ME)).json()["pending_email_sent"] is False
 
 
+@pytest.mark.anonymous
 async def test_pairing_seeds_the_controller_address_as_a_candidate(
     requests_mock, app_client: AsyncClient
 ):
@@ -686,6 +689,7 @@ async def test_resending_without_a_candidate_is_refused(
     assert len(calls_to(requests_mock, VERIFY_PATH)) == calls_before
 
 
+@pytest.mark.anonymous
 async def test_sending_confirmation_mail_is_rate_limited(
     requests_mock, app_client: AsyncClient
 ):
