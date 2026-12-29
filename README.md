@@ -12,6 +12,8 @@ Freeshard is a personal cloud computer that a consumer can rent for a small mont
 
 It is built by a small team working with coding agents. [ai-declaration.md](ai-declaration.md) states where AI is used and how far it goes.
 
+AI can scaffold a self-hosting setup like this one in an afternoon — getting it running isn't the hard part anymore. Keeping it backed up, patched, access-controlled, and actually still working six months later still is. That's what Freeshard operates on top of this open codebase, for people who'd rather not find that out the hard way.
+
 <div align="center" style="display: flex; flex-wrap: wrap; gap: 10px;">
     <a href="readme/gallery/home.png" target="_blank">
         <img src="readme/gallery/home.png" alt="Home screen" style="width: 150px; height: 100px; object-fit: cover;">
