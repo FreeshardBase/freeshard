@@ -50,13 +50,12 @@ def _read_password(path: Path) -> str | None:
     return content or None
 
 
-def _can_log_in(password: str, source: str) -> bool:
+def _login_error(password: str) -> str | None:
     try:
         with psycopg.connect(db_conninfo(password), connect_timeout=10):
-            return True
+            return None
     except (psycopg.OperationalError, ValueError) as e:
-        log.warning(f"database login with {source} failed: {str(e).strip()}")
-        return False
+        return str(e).strip()
 
 
 def resolve_db_password() -> str:
@@ -68,21 +67,32 @@ def resolve_db_password() -> str:
     pwd_file, pend_file = password_file(), pending_file()
 
     from_file = _read_password(pwd_file)
-    if from_file and _can_log_in(from_file, "password file"):
-        return from_file
+    if from_file:
+        error = _login_error(from_file)
+        if error is None:
+            return from_file
+        else:
+            log.warning(f"database login with password file failed: {error}")
 
     pending = _read_password(pend_file)
-    if pending and _can_log_in(pending, "pending file"):
-        try:
-            os.replace(pend_file, pwd_file)
-            log.info("database password promoted from pending file")
-        except OSError as e:
-            log.warning(f"cannot promote {pend_file.name}: {e}")
-        return pending
+    if pending:
+        error = _login_error(pending)
+        if error is None:
+            try:
+                os.replace(pend_file, pwd_file)
+                log.info("database password promoted from pending file")
+            except OSError as e:
+                log.warning(f"cannot promote {pend_file.name}: {e}")
+            return pending
+        else:
+            log.warning(f"database login with pending file failed: {error}")
 
     configured = settings().db.password
-    if _can_log_in(configured, "configured password"):
+    error = _login_error(configured)
+    if error is None:
         return configured
+    else:
+        log.warning(f"database login with configured password failed: {error}")
 
     raise psycopg.OperationalError(
         "could not log in to the database with the password file, the pending file or the configured password"

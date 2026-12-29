@@ -104,9 +104,17 @@ def test_no_files_are_created_when_none_exist(postgres_db):
     assert not pending_file().exists()
 
 
-def test_raises_when_nothing_logs_in(login_role):
+def test_raises_and_names_each_rejected_source(login_role, caplog):
+    _write(password_file(), WRONG_PASSWORD)
+    _write(pending_file(), WRONG_PASSWORD)
+
     with pytest.raises(psycopg.OperationalError):
         resolve_db_password()
+
+    for source in ("password file", "pending file", "configured password"):
+        assert f"database login with {source} failed: " in caplog.text
+    assert "password authentication failed" in caplog.text
+    assert WRONG_PASSWORD not in caplog.text
 
 
 async def test_init_database_logs_in_with_password_file(login_role):
