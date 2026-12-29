@@ -245,6 +245,14 @@ Caveat: uninstall swallows shutdown errors and proceeds to delete files + DB row
 
 ---
 
+## 11. Core cannot log in to postgres
+
+The boot fails with `could not log in to the database with the password file, the pending file or the configured password`: `postgres_data` holds a password that none of the three knows, for instance after `core/` was replaced under a kept data directory, or after `DB_PASSWORD` was changed on an initialised one. No data is lost. The postgres image trusts local connections, so set the role's password back to the configured one and restart shard_core:
+
+```bash
+docker exec -it postgres psql -U shard_core -c '\password shard_core'
+```
+
 ## Cross-cutting traps (read once, save hours)
 
 - **Merged is not shipped.** Check `git tag --contains <sha>` before assuming a fix is on any shard. Two incidents (#111, the backup returncode fix) sat merged-but-unreleased. Release gates: freeshard-change-control.
