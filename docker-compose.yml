@@ -8,6 +8,8 @@
 networks:
   portal:
     name: portal
+  db:
+    internal: true
 
 services:
 
@@ -47,11 +49,13 @@ services:
     environment:
       - POSTGRES_DB=shard_core
       - POSTGRES_USER=shard_core
-      - POSTGRES_PASSWORD=shard_core
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-shard_core}
     volumes:
       - ${FREESHARD_DIR:?}/postgres_data:/var/lib/postgresql/data
     networks:
-      - portal
+      db:
+        aliases:
+          - freeshard-postgres
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U shard_core"]
       interval: 5s
@@ -71,7 +75,9 @@ services:
       - /proc/pressure:/host/pressure:ro
     networks:
       - portal
+      - db
     environment:
+      - FREESHARD_DB__PASSWORD=${DB_PASSWORD:-shard_core}
       - FREESHARD_DNS__ZONE=${DNS_ZONE:?}
       - FREESHARD_TRAEFIK__ACME_EMAIL=${EMAIL:?}
       - FREESHARD_TRAEFIK__DISABLE_SSL=${DISABLE_SSL:-false}
