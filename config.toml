@@ -1,13 +1,8 @@
 path_root = "/"
 path_root_host = "/home/shard"
 
-# `password` is a public default, not a secret. It is what postgres is initialised
-# with on an empty data directory, and postgres is reachable only from shard_core,
-# over a docker network of its own.
-#
-# With `rotate_password` on, core replaces the default with a random password at
-# boot and keeps it in `core/db_password`. Hosted shards turn it on. Self-hosted
-# shards leave it off and set `DB_PASSWORD` before the first start instead.
+# password: initialises an empty postgres data directory; self-hosted shards set it with DB_PASSWORD.
+# rotate_password: at boot, replace it with a random password kept in core/db_password.
 [db]
 host = "freeshard-postgres"
 port = 5432

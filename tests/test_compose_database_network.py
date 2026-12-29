@@ -28,12 +28,18 @@ def test_only_postgres_and_shard_core_join_the_internal_db_network(compose):
 def test_core_addresses_postgres_by_its_db_network_alias(compose):
     aliases = compose["services"]["postgres"]["networks"]["db"]["aliases"]
 
-    assert Settings().db.host in aliases
-    assert DatabaseSettings().host in aliases
+    configured_host = Settings().db.host
+    code_default_host = DatabaseSettings().host
+
+    assert configured_host in aliases
+    assert code_default_host in aliases
 
 
-def test_postgres_publishes_no_port_and_core_stays_on_portal(compose):
+def test_postgres_publishes_no_port(compose):
     assert "ports" not in compose["services"]["postgres"]
+
+
+def test_shard_core_stays_on_portal(compose):
     assert "portal" in _networks(compose, "shard_core")
 
 

@@ -22,6 +22,8 @@ from tests.conftest import settings_override
 ROLE = "shard_core_login_test"
 ROLE_PASSWORD = "pa ss'w@rd/with:odd#chars"
 WRONG_PASSWORD = "not-the-password"
+TOKEN_LENGTH_OF_32_BYTES = 43
+FSYNCS_OF_FILE_AND_DIRECTORY = 2
 
 
 @pytest.fixture
@@ -202,7 +204,7 @@ def _file_mode(path: Path) -> int:
 def test_configured_password_is_rotated(rotating_role):
     password = resolve_db_password()
 
-    assert len(password) >= 43  # 32 random bytes, base64
+    assert len(password) >= TOKEN_LENGTH_OF_32_BYTES
     assert password_file().read_text() == password
     assert _file_mode(password_file()) == 0o600
     assert not pending_file().exists()
@@ -245,7 +247,7 @@ def test_password_is_durable_in_the_pending_file_before_the_database_learns_it(
 
     assert seen["pending"] == seen["new"]
     assert seen["mode"] == 0o600
-    assert seen["fsyncs"] == 2  # the file and its directory
+    assert seen["fsyncs"] == FSYNCS_OF_FILE_AND_DIRECTORY
 
 
 def test_crash_before_the_database_change_rotates_again(rotating_role, mocker):

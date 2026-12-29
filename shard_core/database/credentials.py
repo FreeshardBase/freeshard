@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 PASSWORD_FILE_NAME = "db_password"
 PENDING_FILE_NAME = "db_password.pending"
+CONNECT_TIMEOUT_SECONDS = 10
 
 
 def password_file() -> Path:
@@ -57,7 +58,7 @@ def _read_password(path: Path) -> str | None:
 
 def _login_error(password: str) -> str | None:
     try:
-        with psycopg.connect(db_conninfo(password), connect_timeout=10):
+        with psycopg.connect(db_conninfo(password), connect_timeout=CONNECT_TIMEOUT_SECONDS):
             return None
     except (psycopg.OperationalError, ValueError) as e:
         return str(e).strip()
@@ -71,7 +72,7 @@ def _fsync_directory(path: Path):
         os.close(fd)
 
 
-def _write_durably(path: Path, content: str):
+def _write_secret_durably(path: Path, content: str):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -88,13 +89,13 @@ def _promote_pending_file():
         _fsync_directory(password_file().parent)
         log.info("database password promoted from pending file")
     except OSError as e:
-        log.warning(f"cannot promote {PENDING_FILE_NAME}: {e}")
+        log.warning(f"promoting {PENDING_FILE_NAME} did not complete: {e}")
 
 
 def _set_role_password(current_password: str, new_password: str):
     user = settings().db.user
     with psycopg.connect(
-        db_conninfo(current_password), autocommit=True, connect_timeout=10
+        db_conninfo(current_password), autocommit=True, connect_timeout=CONNECT_TIMEOUT_SECONDS
     ) as conn:
         verifier = conn.pgconn.encrypt_password(
             new_password.encode(), user.encode(), b"scram-sha-256"
@@ -115,7 +116,7 @@ def _rotate_password(current_password: str) -> str:
     """
     new_password = secrets.token_urlsafe(32)
     try:
-        _write_durably(pending_file(), new_password)
+        _write_secret_durably(pending_file(), new_password)
     except OSError as e:
         log.warning(f"not rotating the database password: {e}")
         return current_password
